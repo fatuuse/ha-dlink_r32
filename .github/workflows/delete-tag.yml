@@ -1,0 +1,22 @@
+name: Delete tag
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag to delete (e.g. v0.0.1)"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  delete:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          TAG: ${{ inputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete "$TAG" --yes --cleanup-tag || git push origin ":refs/tags/$TAG"
