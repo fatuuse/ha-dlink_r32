@@ -1,0 +1,77 @@
+{
+  "entity": {
+    "sensor": {
+      "connected_clients": {
+        "default": "mdi:devices"
+      },
+      "wifi_2_4_clients": {
+        "default": "mdi:wifi"
+      },
+      "wifi_5_clients": {
+        "default": "mdi:wifi"
+      },
+      "lan_clients": {
+        "default": "mdi:ethernet"
+      },
+      "wan_status": {
+        "default": "mdi:wan"
+      },
+      "wan_ip": {
+        "default": "mdi:ip-network"
+      },
+      "firmware": {
+        "default": "mdi:chip"
+      },
+      "internet_connected_since": {
+        "default": "mdi:clock-start"
+      },
+      "tx_rate": {
+        "default": "mdi:upload-network"
+      },
+      "rx_rate": {
+        "default": "mdi:download-network"
+      },
+      "sent": {
+        "default": "mdi:upload"
+      },
+      "received": {
+        "default": "mdi:download"
+      },
+      "errors": {
+        "default": "mdi:alert-circle-outline"
+      },
+      "sessions": {
+        "default": "mdi:lan-connect"
+      },
+      "signal_strength": {
+        "default": "mdi:wifi-strength-2"
+      },
+      "connection": {
+        "default": "mdi:lan",
+        "state": {
+          "wifi_2_4": "mdi:wifi",
+          "wifi_5": "mdi:wifi",
+          "lan": "mdi:ethernet",
+          "offline": "mdi:lan-disconnect"
+        }
+      },
+      "last_seen": {
+        "default": "mdi:clock-outline"
+      },
+      "ip_address": {
+        "default": "mdi:ip-network"
+      },
+      "active_flows": {
+        "default": "mdi:swap-horizontal"
+      }
+    },
+    "binary_sensor": {
+      "internet": {
+        "default": "mdi:web",
+        "state": {
+          "off": "mdi:web-off"
+        }
+      }
+    }
+  }
+}

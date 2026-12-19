@@ -1,0 +1,7 @@
+{
+  "name": "D-Link R32",
+  "country": "SE",
+  "hide_default_branch": true,
+  "homeassistant": "2025.8.0",
+  "render_readme": true
+}

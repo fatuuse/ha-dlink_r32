@@ -1,0 +1,14 @@
+{
+  "domain": "dlink_r32",
+  "name": "D-Link R32",
+  "codeowners": [
+    "@fatuuse"
+  ],
+  "config_flow": true,
+  "documentation": "https://github.com/fatuuse/ha-dlink-r32",
+  "integration_type": "hub",
+  "iot_class": "local_polling",
+  "issue_tracker": "https://github.com/fatuuse/ha-dlink-r32/issues",
+  "requirements": [],
+  "version": "0.0.2"
+}

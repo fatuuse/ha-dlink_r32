@@ -1,0 +1,179 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "D-Link R32",
+        "description": "Anslut till routern via det lokala nätverket.",
+        "data": {
+          "host": "Värd",
+          "username": "Användarnamn",
+          "password": "Lösenord"
+        },
+        "data_description": {
+          "host": "Routerns IP-adress eller värdnamn, t.ex. 192.168.0.1.",
+          "username": "Oftast Admin.",
+          "password": "Lösenordet till routerns webbgränssnitt."
+        }
+      },
+      "reauth_confirm": {
+        "title": "Logga in igen",
+        "description": "Routern godtog inte de sparade inloggningsuppgifterna.",
+        "data": {
+          "username": "Användarnamn",
+          "password": "Lösenord"
+        }
+      },
+      "reconfigure": {
+        "title": "Ändra anslutning",
+        "data": {
+          "host": "Värd",
+          "username": "Användarnamn",
+          "password": "Lösenord"
+        },
+        "data_description": {
+          "host": "Routerns IP-adress eller värdnamn, t.ex. 192.168.0.1.",
+          "username": "Oftast Admin.",
+          "password": "Lösenordet till routerns webbgränssnitt."
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Kunde inte nå routern.",
+      "invalid_auth": "Fel användarnamn eller lösenord.",
+      "unsupported_device": "Routern svarade, men inte i ett format som stöds.",
+      "unknown": "Oväntat fel, se loggen.",
+      "locked": "Routern spärrar inloggning efter misslyckade försök. Vänta och försök igen."
+    },
+    "abort": {
+      "already_configured": "Routern är redan konfigurerad.",
+      "reauth_successful": "Inloggningen är uppdaterad.",
+      "reconfigure_successful": "Anslutningen är uppdaterad.",
+      "unique_id_mismatch": "Det här är en annan router."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "D-Link R32",
+        "menu_options": {
+          "settings": "Inställningar",
+          "debug": "Skapa debugrapport"
+        }
+      },
+      "settings": {
+        "title": "Inställningar",
+        "data": {
+          "scan_interval": "Uppdateringsintervall"
+        },
+        "data_description": {
+          "scan_interval": "Sekunder mellan uppdateringar."
+        }
+      },
+      "debug": {
+        "title": "Debugrapport",
+        "description": "Anropar routerns läsfunktioner och skriver svaren till en fil i config-mappen. Lösenord, namn, MAC-prefix, IPv6 och publika IP-adresser tas bort. Kontrollera filen innan du delar den."
+      }
+    },
+    "abort": {
+      "debug_written": "Debugrapporten är sparad i {path}",
+      "debug_failed": "Debugrapporten kunde inte sparas, se loggen.",
+      "not_loaded": "Integrationen måste vara laddad först."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "connected_clients": {
+        "name": "Anslutna klienter"
+      },
+      "wifi_2_4_clients": {
+        "name": "Wi-Fi 2,4 GHz-klienter"
+      },
+      "wifi_5_clients": {
+        "name": "Wi-Fi 5 GHz-klienter"
+      },
+      "lan_clients": {
+        "name": "Trådbundna klienter"
+      },
+      "wan_status": {
+        "name": "WAN-status"
+      },
+      "wan_ip": {
+        "name": "WAN IP-adress"
+      },
+      "firmware": {
+        "name": "Firmware"
+      },
+      "internet_connected_since": {
+        "name": "Internet ansluten sedan"
+      },
+      "tx_rate": {
+        "name": "{interface} skickat per sekund"
+      },
+      "rx_rate": {
+        "name": "{interface} mottaget per sekund"
+      },
+      "sent": {
+        "name": "{interface} skickat"
+      },
+      "received": {
+        "name": "{interface} mottaget"
+      },
+      "errors": {
+        "name": "{interface} fel"
+      },
+      "sessions": {
+        "name": "{interface} sessioner"
+      },
+      "signal_strength": {
+        "name": "Signalstyrka"
+      },
+      "connection": {
+        "name": "Anslutning",
+        "state": {
+          "wifi_2_4": "Wi-Fi 2,4 GHz",
+          "wifi_5": "Wi-Fi 5 GHz",
+          "lan": "Kabel",
+          "offline": "Frånkopplad",
+          "unknown": "Okänd"
+        }
+      },
+      "last_seen": {
+        "name": "Senast sedd"
+      },
+      "ip_address": {
+        "name": "IP-adress"
+      },
+      "active_flows": {
+        "name": "Aktiva flöden"
+      }
+    },
+    "binary_sensor": {
+      "internet": {
+        "name": "Internet"
+      }
+    }
+  },
+  "exceptions": {
+    "cannot_connect": {
+      "message": "Kunde inte nå routern: {error}"
+    },
+    "invalid_auth": {
+      "message": "Routern godtog inte inloggningen."
+    },
+    "unsupported_response": {
+      "message": "Routern svarade på ett sätt som inte stöds: {error}"
+    },
+    "reboot_failed": {
+      "message": "Omstarten misslyckades: {error}"
+    },
+    "locked": {
+      "message": "Routern spärrar inloggning tillfälligt: {error}"
+    }
+  },
+  "issues": {
+    "unsupported_firmware": {
+      "title": "{title}: routerns svar stöds inte",
+      "description": "Routern svarade, men klientlistan gick inte att läsa. Skapa en debugrapport under integrationens Konfigurera-meny och bifoga den i ett ärende på GitHub."
+    }
+  }
+}
