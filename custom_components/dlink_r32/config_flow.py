@@ -1,0 +1,236 @@
+"""Config and options flow for the D-Link R32."""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Mapping
+from typing import Any
+
+import voluptuous as vol
+from homeassistant.config_entries import (
+    ConfigEntryState,
+    ConfigFlow,
+    ConfigFlowResult,
+    OptionsFlow,
+)
+from homeassistant.const import CONF_HOST, CONF_PASSWORD, CONF_USERNAME
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.selector import (
+    NumberSelector,
+    NumberSelectorConfig,
+    NumberSelectorMode,
+    TextSelector,
+    TextSelectorConfig,
+    TextSelectorType,
+)
+
+from .api import DlinkR32Api
+from .const import (
+    CONF_SCAN_INTERVAL,
+    DEFAULT_SCAN_INTERVAL,
+    DEFAULT_TITLE,
+    DEFAULT_USERNAME,
+    DOMAIN,
+    MAX_SCAN_INTERVAL,
+    MIN_SCAN_INTERVAL,
+    REQUEST_TIMEOUT,
+)
+from .coordinator import DlinkR32ConfigEntry
+from .hnap import (
+    ACTION_DEVICE_SETTINGS,
+    Call,
+    HnapAuthError,
+    HnapConnectionError,
+    HnapError,
+    HnapLockedError,
+    parse_device_settings,
+)
+from .models import DeviceSettings
+
+_LOGGER = logging.getLogger(__name__)
+
+PASSWORD_SELECTOR = TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD))
+
+
+def _user_schema(defaults: Mapping[str, Any]) -> vol.Schema:
+    return vol.Schema(
+        {
+            vol.Required(CONF_HOST, default=defaults.get(CONF_HOST, "")): str,
+            vol.Required(
+                CONF_USERNAME, default=defaults.get(CONF_USERNAME, DEFAULT_USERNAME)
+            ): str,
+            vol.Required(CONF_PASSWORD): PASSWORD_SELECTOR,
+        }
+    )
+
+
+async def _async_validate(
+    hass: HomeAssistant, data: Mapping[str, Any]
+) -> tuple[DeviceSettings | None, dict[str, str]]:
+    """Sign in and read device settings. Returns (device, errors)."""
+    api = DlinkR32Api(
+        async_get_clientsession(hass),
+        data[CONF_HOST],
+        data[CONF_USERNAME],
+        data[CONF_PASSWORD],
+        timeout=REQUEST_TIMEOUT,
+    )
+    try:
+        await api.async_login()
+        device = parse_device_settings(
+            await api.async_call(Call(ACTION_DEVICE_SETTINGS))
+        )
+    except HnapLockedError:
+        return None, {"base": "locked"}
+    except HnapAuthError:
+        return None, {"base": "invalid_auth"}
+    except HnapConnectionError:
+        return None, {"base": "cannot_connect"}
+    except HnapError as err:
+        _LOGGER.debug("Unsupported response during setup: %s", err)
+        return None, {"base": "unsupported_device"}
+    except Exception:
+        _LOGGER.exception("Unexpected error during setup")
+        return None, {"base": "unknown"}
+    return device, {}
+
+
+def _clean(user_input: Mapping[str, Any]) -> dict[str, Any]:
+    return {**user_input, CONF_HOST: str(user_input[CONF_HOST]).strip()}
+
+
+class DlinkR32ConfigFlow(ConfigFlow, domain=DOMAIN):
+    """Handle a config flow."""
+
+    VERSION = 1
+
+    async def async_step_user(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Ask for host and credentials."""
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            data = _clean(user_input)
+            device, errors = await _async_validate(self.hass, data)
+            if device is not None:
+                await self.async_set_unique_id(device.mac or data[CONF_HOST].lower())
+                self._abort_if_unique_id_configured(
+                    updates={CONF_HOST: data[CONF_HOST]}
+                )
+                title = f"D-Link {device.model}" if device.model else DEFAULT_TITLE
+                return self.async_create_entry(title=title, data=data)
+        return self.async_show_form(
+            step_id="user",
+            data_schema=_user_schema(user_input or {}),
+            errors=errors,
+        )
+
+    async def async_step_reauth(
+        self, entry_data: Mapping[str, Any]
+    ) -> ConfigFlowResult:
+        """Start reauthentication."""
+        return await self.async_step_reauth_confirm()
+
+    async def async_step_reauth_confirm(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Ask for new credentials."""
+        entry = self._get_reauth_entry()
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            data = {**entry.data, **user_input}
+            device, errors = await _async_validate(self.hass, data)
+            if device is not None:
+                return self.async_update_reload_and_abort(entry, data=data)
+        return self.async_show_form(
+            step_id="reauth_confirm",
+            data_schema=vol.Schema(
+                {
+                    vol.Required(CONF_USERNAME, default=entry.data[CONF_USERNAME]): str,
+                    vol.Required(CONF_PASSWORD): PASSWORD_SELECTOR,
+                }
+            ),
+            errors=errors,
+        )
+
+    async def async_step_reconfigure(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Change host or credentials."""
+        entry = self._get_reconfigure_entry()
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            data = _clean(user_input)
+            device, errors = await _async_validate(self.hass, data)
+            if device is not None:
+                await self.async_set_unique_id(device.mac or data[CONF_HOST].lower())
+                self._abort_if_unique_id_mismatch()
+                return self.async_update_reload_and_abort(entry, data=data)
+        return self.async_show_form(
+            step_id="reconfigure",
+            data_schema=_user_schema(user_input or entry.data),
+            errors=errors,
+        )
+
+    @staticmethod
+    @callback
+    def async_get_options_flow(config_entry: DlinkR32ConfigEntry) -> OptionsFlow:
+        """Return the options flow."""
+        return DlinkR32OptionsFlow()
+
+
+class DlinkR32OptionsFlow(OptionsFlow):
+    """Settings and debug tools."""
+
+    async def async_step_init(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Show the menu."""
+        return self.async_show_menu(step_id="init", menu_options=["settings", "debug"])
+
+    async def async_step_settings(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Edit polling interval."""
+        if user_input is not None:
+            return self.async_create_entry(
+                data={CONF_SCAN_INTERVAL: int(user_input[CONF_SCAN_INTERVAL])}
+            )
+        current = self.config_entry.options.get(
+            CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL
+        )
+        return self.async_show_form(
+            step_id="settings",
+            data_schema=vol.Schema(
+                {
+                    vol.Required(CONF_SCAN_INTERVAL, default=current): NumberSelector(
+                        NumberSelectorConfig(
+                            min=MIN_SCAN_INTERVAL,
+                            max=MAX_SCAN_INTERVAL,
+                            step=5,
+                            unit_of_measurement="s",
+                            mode=NumberSelectorMode.BOX,
+                        )
+                    )
+                }
+            ),
+        )
+
+    async def async_step_debug(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Write a redacted HNAP debug report to the config folder."""
+        if user_input is None:
+            return self.async_show_form(step_id="debug")
+        if self.config_entry.state is not ConfigEntryState.LOADED:
+            return self.async_abort(reason="not_loaded")
+        coordinator = self.config_entry.runtime_data
+        try:
+            path = await coordinator.async_write_debug_dump()
+        except OSError:
+            _LOGGER.exception("Could not write debug report")
+            return self.async_abort(reason="debug_failed")
+        return self.async_abort(
+            reason="debug_written", description_placeholders={"path": str(path)}
+        )

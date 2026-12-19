@@ -1,0 +1,60 @@
+# Self-assessment, not reviewed by Home Assistant.
+rules:
+  # Bronze
+  action-setup:
+    status: exempt
+    comment: No service actions.
+  appropriate-polling: done
+  brands:
+    status: todo
+    comment: No brand images yet.
+  common-modules: done
+  config-flow-test-coverage:
+    status: todo
+    comment: tests_ha covers user flow only.
+  config-flow: done
+  dependency-transparency: done
+  docs-actions:
+    status: exempt
+    comment: No service actions.
+  docs-high-level-description: done
+  docs-installation-instructions: done
+  docs-removal-instructions: done
+  entity-event-setup:
+    status: exempt
+    comment: No events.
+  entity-unique-id: done
+  has-entity-name: done
+  runtime-data: done
+  test-before-configure: done
+  test-before-setup: done
+  unique-config-entry: done
+  # Silver
+  action-exceptions: done
+  config-entry-unloading: done
+  docs-configuration-parameters: done
+  docs-installation-parameters: done
+  entity-unavailable: done
+  integration-owner: done
+  log-when-unavailable: done
+  parallel-updates: done
+  reauthentication-flow: done
+  test-coverage:
+    status: todo
+    comment: Pure modules covered, HA modules partly.
+  # Gold
+  diagnostics: done
+  discovery:
+    status: todo
+  dynamic-devices: done
+  entity-category: done
+  entity-device-class: done
+  entity-disabled-by-default: done
+  entity-translations: done
+  exception-translations: done
+  icon-translations: done
+  reconfiguration-flow: done
+  repair-issues: done
+  stale-devices:
+    status: todo
+    comment: Clients are kept until removed manually.

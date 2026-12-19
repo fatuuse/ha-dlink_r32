@@ -1,0 +1,590 @@
+"""Pure protocol helpers for the D-Link DHMAPI (HNAP-style) API.
+
+The R32 web interface posts SOAP-like XML to ``/DHMAPI/`` with three headers:
+
+* ``API-ACTION``: the action name.
+* ``API-AUTH``: HMAC-SHA256(key=private key, msg=timestamp + action) + timestamp.
+* ``API-CONTENT``: AES-256-CTR(MD5(body)) with the private key, or ``null``.
+
+No Home Assistant or network imports, so the module can be tested standalone.
+"""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import hmac
+import ipaddress
+import os
+import re
+import time
+from collections.abc import Iterable
+from dataclasses import dataclass
+from datetime import datetime, tzinfo
+from typing import Final
+from xml.etree import ElementTree as ET
+from xml.sax.saxutils import escape
+
+from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+
+from .models import (
+    ClientConnection,
+    DeviceSettings,
+    InterfaceStats,
+    RouterClient,
+    RouterData,
+    RouterInterface,
+    WanInfo,
+)
+
+ENDPOINT: Final = "DHMAPI/"
+NO_LOGIN_KEY: Final = "withoutloginkey"
+NULL_CONTENT: Final = "null"
+TIMESTAMP_MODULO: Final = 2_000_000_000_000
+PBKDF2_ITERATIONS: Final = 5000
+WAN_ID: Final = "WAN01"
+
+ACTION_LOGIN: Final = "Login"
+ACTION_MULTIPLE: Final = "GetMultipleResults"
+ACTION_DEVICE_SETTINGS: Final = "GetDeviceSettings"
+ACTION_CLIENT_INFO: Final = "GetClientInfov2"
+ACTION_CLIENT_INFO_LEGACY: Final = "GetClientInfo"
+ACTION_WAN_STATUS: Final = "GetWanStatus"
+ACTION_WAN_SETTINGS: Final = "GetWanSettings"
+ACTION_INTERNET_UPTIME: Final = "GetInternetConnUpTime"
+ACTION_INTERFACE_STATS: Final = "GetInterfaceStatistics"
+ACTION_REBOOT: Final = "Reboot"
+
+# Actions that never carry an API-CONTENT hash (as in the web interface).
+NO_CONTENT_ACTIONS: Final = frozenset({ACTION_LOGIN, ACTION_DEVICE_SETTINGS})
+
+INTERFACE_NAMES: Final = {
+    "WAN": RouterInterface.WAN,
+    "LAN": RouterInterface.LAN,
+    "WLAN2.4G": RouterInterface.WLAN_2_4,
+    "WLAN5G": RouterInterface.WLAN_5,
+}
+
+OK_RESULTS: Final = frozenset({"SUCCESS", "REBOOT", "RESTART"})
+WAN_CONNECTED_VALUES: Final = frozenset({"CONNECTED", "CONNECT", "UP"})
+MAC_CANDIDATE_TAGS: Final = (
+    "DeviceMACAddress",
+    "DeviceMacAddress",
+    "LanMacAddress",
+    "MacAddress",
+)
+
+
+@dataclass(frozen=True, slots=True)
+class Call:
+    """One action with its (already XML) body."""
+
+    action: str
+    body: str = ""
+
+    def to_xml(self) -> str:
+        """Return the action element."""
+        if not self.body:
+            return f"<{self.action}/>"
+        return f"<{self.action}>{self.body}</{self.action}>"
+
+
+POLL_CALLS: Final = (
+    Call(ACTION_DEVICE_SETTINGS),
+    Call(ACTION_CLIENT_INFO),
+    Call(ACTION_WAN_STATUS),
+    Call(ACTION_WAN_SETTINGS, f"<WANID>{WAN_ID}</WANID>"),
+    Call(ACTION_INTERNET_UPTIME),
+    *(
+        Call(ACTION_INTERFACE_STATS, f"<Interface>{name}</Interface>")
+        for name in INTERFACE_NAMES
+    ),
+)
+REQUIRED_ACTIONS: Final = frozenset({ACTION_DEVICE_SETTINGS, ACTION_CLIENT_INFO})
+
+# Read-only actions probed by the debug report.
+DEBUG_CALLS: Final = (
+    *POLL_CALLS,
+    Call(ACTION_CLIENT_INFO_LEGACY),
+    Call("GetClientStatistics"),
+    Call("GetClientTrafficHistory"),
+    Call("GetQoSHeavyFlow"),
+    Call("GetQoSSettingsv2"),
+    Call("GetFirmwareStatus"),
+    Call("GetWLanRadios"),
+    Call("GetMeshSettings"),
+    Call("GetLEDStatus"),
+    Call("GetIPv6Status"),
+    Call("GetScheduleReboot"),
+)
+
+_SENSITIVE_TAG_RE: Final = re.compile(
+    r"<(?P<tag>[A-Za-z0-9_]*"
+    r"(?i:password|passwd|key|challenge|cookie|captcha|pin|ssid|user|name|serial"
+    r"|url|uuid|salt)"
+    r"[A-Za-z0-9_]*)>(?P<value>[^<]*)</(?P=tag)>"
+)
+_KEEP_TAGS: Final = frozenset({"ModelName", "VendorName", "ModelDescription"})
+_MAC_RE: Final = re.compile(r"\b(?:[0-9A-Fa-f]{2}[:-]){5}([0-9A-Fa-f]{2})\b")
+_IPV4_RE: Final = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
+_IPV6_RE: Final = re.compile(r"(?<![\w:.])[0-9A-Fa-f]{0,4}(?::[0-9A-Fa-f]{0,4}){2,7}")
+_SCHEME_RE: Final = re.compile(r"^https?://", re.IGNORECASE)
+
+
+class HnapError(Exception):
+    """Base error for router communication."""
+
+
+class HnapConnectionError(HnapError):
+    """The router could not be reached."""
+
+
+class HnapAuthError(HnapError):
+    """The router rejected the credentials or session."""
+
+
+class HnapLockedError(HnapError):
+    """The router temporarily blocks sign-in after failed attempts."""
+
+
+class HnapParseError(HnapError):
+    """The response could not be understood."""
+
+
+class HnapActionError(HnapError):
+    """The router answered with a non-OK result."""
+
+    def __init__(self, action: str, result: str) -> None:
+        """Store action and result."""
+        super().__init__(f"{action} returned {result}")
+        self.action = action
+        self.result = result
+
+
+@dataclass(frozen=True, slots=True)
+class LoginChallenge:
+    """First login step answer."""
+
+    challenge: str
+    cookie: str
+    public_key: str
+    salt_hash: str | None = None
+
+
+# --- request building -------------------------------------------------------
+
+
+def build_url(host: str) -> str:
+    """Return the API endpoint for a host or URL."""
+    base = host.strip().rstrip("/")
+    if not _SCHEME_RE.match(base):
+        base = f"http://{base}"
+    return f"{base}/{ENDPOINT}"
+
+
+def hmac_sha256_hex(key: str, message: str) -> str:
+    """Return an uppercase hex HMAC-SHA256."""
+    return hmac.new(key.encode(), message.encode(), hashlib.sha256).hexdigest().upper()
+
+
+def build_envelope(calls: Iterable[Call] | Call, multiple: bool = False) -> str:
+    """Wrap one call, or several in GetMultipleResults, in a SOAP envelope."""
+    if isinstance(calls, Call):
+        inner = calls.to_xml()
+    else:
+        items = "".join(call.to_xml() for call in calls)
+        inner = f"<{ACTION_MULTIPLE}>{items}</{ACTION_MULTIPLE}>" if multiple else items
+    return (
+        '<?xml version="1.0" encoding="utf-8"?>'
+        '<soap:Envelope xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" '
+        'xmlns:xsd="http://www.w3.org/2001/XMLSchema" '
+        'xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/">'
+        f"<soap:Body>{inner}</soap:Body></soap:Envelope>"
+    )
+
+
+def login_request_call(username: str) -> Call:
+    """First login step."""
+    return Call(
+        ACTION_LOGIN,
+        "<Action>request</Action>"
+        f"<Username>{escape(username)}</Username>"
+        "<LoginPassword></LoginPassword><Captcha></Captcha>",
+    )
+
+
+def login_call(username: str, login_password: str) -> Call:
+    """Second login step."""
+    return Call(
+        ACTION_LOGIN,
+        "<Action>login</Action>"
+        f"<Username>{escape(username)}</Username>"
+        f"<LoginPassword>{login_password}</LoginPassword><Captcha></Captcha>",
+    )
+
+
+def derive_private_key(challenge: LoginChallenge, password: str) -> str:
+    """Derive the session private key (PBKDF2 first when the router sends a salt)."""
+    secret = password
+    if challenge.salt_hash:
+        derived = hashlib.pbkdf2_hmac(
+            "sha1",
+            password.encode(),
+            challenge.salt_hash.encode(),
+            PBKDF2_ITERATIONS,
+            32,
+        )
+        secret = base64.b64encode(derived).decode()
+    return hmac_sha256_hex(challenge.public_key + secret, challenge.challenge)
+
+
+def derive_login_password(private_key: str, challenge: LoginChallenge) -> str:
+    """Derive the hashed login password."""
+    return hmac_sha256_hex(private_key, challenge.challenge)
+
+
+def build_auth_header(key: str, action: str, timestamp: int | None = None) -> str:
+    """Return the API-AUTH header value."""
+    ts = (
+        timestamp
+        if timestamp is not None
+        else int(time.time() * 1000) % TIMESTAMP_MODULO
+    )
+    return f"{hmac_sha256_hex(key, f'{ts}{action}')} {ts}"
+
+
+def _key_bytes(private_key: str) -> bytes:
+    try:
+        key = bytes.fromhex(private_key)
+    except ValueError as err:
+        raise HnapParseError("Private key is not hex") from err
+    if len(key) not in (16, 24, 32):
+        raise HnapParseError("Private key has unexpected length")
+    return key
+
+
+def _ctr_keystream(key: bytes, iv: bytes, blocks: int) -> bytes:
+    """CryptoJS CTR: only the last 32-bit word of the counter is incremented."""
+    encryptor = Cipher(algorithms.AES(key), modes.ECB()).encryptor()  # noqa: S305
+    prefix, counter = iv[:12], int.from_bytes(iv[12:], "big")
+    stream = b"".join(
+        encryptor.update(prefix + ((counter + i) & 0xFFFFFFFF).to_bytes(4, "big"))
+        for i in range(blocks)
+    )
+    return stream + encryptor.finalize()
+
+
+def _xor(data: bytes, stream: bytes) -> bytes:
+    return bytes(a ^ b for a, b in zip(data, stream, strict=False))
+
+
+def encrypt_content(private_key: str, body: str, iv: bytes | None = None) -> str:
+    """Return the API-CONTENT header value for a request body."""
+    key = _key_bytes(private_key)
+    iv = iv if iv is not None else os.urandom(16)
+    plain = hashlib.md5(body.encode()).hexdigest().upper().encode()  # noqa: S324
+    pad = 16 - len(plain) % 16
+    plain += bytes([pad]) * pad
+    cipher = _xor(plain, _ctr_keystream(key, iv, len(plain) // 16))
+    return f"{cipher.hex().upper()} {iv.hex().upper()}"
+
+
+def decrypt_content(private_key: str, header: str) -> str | None:
+    """Decrypt an API-CONTENT header to the MD5 it carries, or None."""
+    parts = header.strip().split(" ")
+    if len(parts) != 2:
+        return None
+    try:
+        cipher, iv = bytes.fromhex(parts[0]), bytes.fromhex(parts[1])
+    except ValueError:
+        return None
+    if len(iv) != 16 or not cipher or len(cipher) % 16:
+        return None
+    plain = _xor(cipher, _ctr_keystream(_key_bytes(private_key), iv, len(cipher) // 16))
+    pad = plain[-1]
+    if not 1 <= pad <= 16:
+        return None
+    return plain[:-pad].decode("ascii", "replace")
+
+
+def content_matches(private_key: str, header: str | None, body: str) -> bool:
+    """Whether a response API-CONTENT header matches the body."""
+    if not header:
+        return False
+    expected = hashlib.md5(body.encode()).hexdigest().upper()  # noqa: S324
+    return decrypt_content(private_key, header) == expected
+
+
+# --- response parsing -------------------------------------------------------
+
+
+def parse_xml(text: str) -> ET.Element:
+    """Parse XML and strip namespaces. DTDs and entities are rejected."""
+    if "<!DOCTYPE" in text or "<!ENTITY" in text:
+        raise HnapParseError("XML with DTD or entities is not accepted")
+    try:
+        root = ET.fromstring(text)  # noqa: S314 - DTD/entities rejected above
+    except ET.ParseError as err:
+        raise HnapParseError("Invalid XML in response") from err
+    for element in root.iter():
+        if isinstance(element.tag, str) and "}" in element.tag:
+            element.tag = element.tag.split("}", 1)[1]
+    return root
+
+
+def _find(root: ET.Element, tag: str) -> ET.Element | None:
+    return next(root.iter(tag), None)
+
+
+def _text(root: ET.Element, tag: str) -> str | None:
+    node = _find(root, tag)
+    if node is None or node.text is None:
+        return None
+    value = node.text.strip()
+    return value or None
+
+
+def _int(root: ET.Element, tag: str) -> int | None:
+    value = _text(root, tag)
+    if value is None:
+        return None
+    try:
+        return int(value)
+    except ValueError:
+        return None
+
+
+def is_ok_result(result: str) -> bool:
+    """OK, OK_CONNECTED, success, ... count as OK."""
+    upper = result.upper()
+    return upper.startswith("OK") or upper in OK_RESULTS
+
+
+def check_action(root: ET.Element, action: str) -> ET.Element:
+    """Return the action response element or raise."""
+    response = _find(root, f"{action}Response")
+    if response is None:
+        raise HnapParseError(f"Missing {action}Response")
+    result = _text(response, f"{action}Result")
+    if result is not None and not is_ok_result(result):
+        raise HnapActionError(action, result)
+    return response
+
+
+def lock_remaining(root: ET.Element) -> int:
+    """Seconds the router blocks sign-in (0 when not locked)."""
+    return _int(root, "LockRemaining") or 0
+
+
+def parse_login_challenge(root: ET.Element) -> LoginChallenge:
+    """Parse the first login step."""
+    response = check_action(root, ACTION_LOGIN)
+    challenge = _text(response, "Challenge")
+    cookie = _text(response, "Cookie")
+    public_key = _text(response, "PublicKey")
+    if not (challenge and cookie and public_key):
+        raise HnapParseError("Login challenge incomplete")
+    return LoginChallenge(
+        challenge=challenge,
+        cookie=cookie,
+        public_key=public_key,
+        salt_hash=_text(response, "SaltHash"),
+    )
+
+
+def normalize_mac(value: str | None) -> str | None:
+    """Return a lowercase colon separated MAC, or None."""
+    if not value:
+        return None
+    digits = re.sub(r"[^0-9a-fA-F]", "", value)
+    if len(digits) != 12:
+        return None
+    return ":".join(digits[i : i + 2] for i in range(0, 12, 2)).lower()
+
+
+def parse_connection(value: str | None) -> ClientConnection:
+    """Map the router Type field to a connection kind."""
+    if not value:
+        return ClientConnection.UNKNOWN
+    upper = value.upper()
+    if upper == "OFFLINE":
+        return ClientConnection.OFFLINE
+    if upper.startswith("LAN"):
+        return ClientConnection.LAN
+    if upper.startswith("WIFI_2"):
+        return ClientConnection.WIFI_2_4
+    if upper.startswith("WIFI_5"):
+        return ClientConnection.WIFI_5
+    return ClientConnection.UNKNOWN
+
+
+def parse_router_time(value: str | None, tz: tzinfo) -> datetime | None:
+    """Parse router local time (no zone) as an aware datetime.
+
+    1970-01-01 means "never" on the router.
+    """
+    if not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    if parsed.year < 2000:
+        return None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=tz)
+
+
+def _signal(item: ET.Element, connection: ClientConnection) -> int | None:
+    """Wi-Fi signal in percent; 0 or wired means unknown."""
+    if connection not in (ClientConnection.WIFI_2_4, ClientConnection.WIFI_5):
+        return None
+    value = _int(item, "SignalStrength")
+    return value or None
+
+
+def parse_clients(root: ET.Element, tz: tzinfo) -> dict[str, RouterClient]:
+    """Parse GetClientInfov2 (or GetClientInfo). Raises if both are missing."""
+    try:
+        response = check_action(root, ACTION_CLIENT_INFO)
+        item_tag = "ClientInfov2"
+    except HnapParseError:
+        response = check_action(root, ACTION_CLIENT_INFO_LEGACY)
+        item_tag = "ClientInfo"
+    clients: dict[str, RouterClient] = {}
+    for item in response.iter(item_tag):
+        mac = normalize_mac(_text(item, "MacAddress"))
+        if mac is None:
+            continue
+        connection = parse_connection(_text(item, "Type"))
+        connected = connection is not ClientConnection.OFFLINE
+        clients[mac] = RouterClient(
+            mac=mac,
+            ip=_text(item, "IPv4Address"),
+            name=_text(item, "NickName") or _text(item, "DeviceName"),
+            connection=connection,
+            connected=connected,
+            signal=_signal(item, connection),
+            blocked=(_text(item, "State") or "").upper() == "BLOCKED",
+            last_seen=parse_router_time(_text(item, "LastSeen"), tz),
+            tcp_flows=_int(item, "TCPFlows"),
+            udp_flows=_int(item, "UDPFlows"),
+        )
+    return clients
+
+
+def parse_device_settings(root: ET.Element) -> DeviceSettings:
+    """Parse GetDeviceSettings."""
+    response = check_action(root, ACTION_DEVICE_SETTINGS)
+    mac = next(
+        (
+            normalized
+            for tag in MAC_CANDIDATE_TAGS
+            if (normalized := normalize_mac(_text(response, tag)))
+        ),
+        None,
+    )
+    return DeviceSettings(
+        model=_text(response, "ModelName"),
+        firmware=_text(response, "FirmwareVersion"),
+        hardware=_text(response, "HardwareVersion"),
+        name=_text(response, "DeviceName"),
+        mac=mac,
+        api_version=_text(response, "Version"),
+    )
+
+
+def _optional_response(root: ET.Element, action: str) -> ET.Element | None:
+    try:
+        return check_action(root, action)
+    except HnapError:
+        return None
+
+
+def parse_wan(root: ET.Element) -> WanInfo:
+    """Parse optional WAN responses."""
+    status_response = _optional_response(root, ACTION_WAN_STATUS)
+    settings_response = _optional_response(root, ACTION_WAN_SETTINGS)
+    uptime_response = _optional_response(root, ACTION_INTERNET_UPTIME)
+    status = None if status_response is None else _text(status_response, "Status")
+    connected = None if status is None else status.upper() in WAN_CONNECTED_VALUES
+    return WanInfo(
+        status=status,
+        connected=connected,
+        ip=None if settings_response is None else _text(settings_response, "IPAddress"),
+        uptime=None if uptime_response is None else _int(uptime_response, "UpTime"),
+    )
+
+
+def parse_interfaces(root: ET.Element) -> dict[RouterInterface, InterfaceStats]:
+    """Parse every GetInterfaceStatisticsResponse present."""
+    result: dict[RouterInterface, InterfaceStats] = {}
+    for response in root.iter(f"{ACTION_INTERFACE_STATS}Response"):
+        status = _text(response, f"{ACTION_INTERFACE_STATS}Result")
+        interface = INTERFACE_NAMES.get(_text(response, "Interface") or "")
+        if interface is None or (status is not None and not is_ok_result(status)):
+            continue
+        sent = _int(response, "Sent")
+        received = _int(response, "Received")
+        if sent is None or received is None:
+            continue
+        result[interface] = InterfaceStats(
+            sent=sent,
+            received=received,
+            tx_packets=_int(response, "TXPackets"),
+            rx_packets=_int(response, "RXPackets"),
+            errors=_int(response, "Errors"),
+            sessions=_int(response, "Session"),
+        )
+    return result
+
+
+def parse_router_data(root: ET.Element, tz: tzinfo) -> RouterData:
+    """Parse a full refresh (batched or merged single responses)."""
+    clients = parse_clients(root, tz)
+    online = [client for client in clients.values() if client.connected]
+    return RouterData(
+        device=parse_device_settings(root),
+        clients=clients,
+        wan=parse_wan(root),
+        connected_clients=len(online),
+        wifi_2_4_clients=sum(c.connection is ClientConnection.WIFI_2_4 for c in online),
+        wifi_5_clients=sum(c.connection is ClientConnection.WIFI_5 for c in online),
+        lan_clients=sum(c.connection is ClientConnection.LAN for c in online),
+        interfaces=parse_interfaces(root),
+    )
+
+
+# --- redaction ----------------------------------------------------------------
+
+
+def _redact_tag(match: re.Match[str]) -> str:
+    tag = match.group("tag")
+    if tag in _KEEP_TAGS or not match.group("value"):
+        return match.group(0)
+    return f"<{tag}>**REDACTED**</{tag}>"
+
+
+def _redact_ipv4(match: re.Match[str]) -> str:
+    value = match.group(0)
+    try:
+        address = ipaddress.IPv4Address(value)
+    except ValueError:
+        return value
+    return "<public-ip>" if address.is_global else value
+
+
+def _redact_ipv6(match: re.Match[str]) -> str:
+    value = match.group(0)
+    try:
+        ipaddress.IPv6Address(value)
+    except ValueError:
+        return value
+    return "<ipv6>"
+
+
+def redact_text(text: str) -> str:
+    """Remove secrets, names, MAC prefixes, IPv6 and public IPv4 from text."""
+    text = _SENSITIVE_TAG_RE.sub(_redact_tag, text)
+    text = _MAC_RE.sub(lambda m: f"**:**:**:**:**:{m.group(1).lower()}", text)
+    text = _IPV6_RE.sub(_redact_ipv6, text)
+    return _IPV4_RE.sub(_redact_ipv4, text)

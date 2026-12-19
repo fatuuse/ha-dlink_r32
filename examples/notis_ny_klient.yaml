@@ -1,0 +1,15 @@
+# Notis när en ny enhetsspårare skapas (ny klient i nätverket).
+alias: "Router: ny klient"
+triggers:
+  - trigger: event
+    event_type: entity_registry_updated
+    event_data:
+      action: create
+conditions:
+  - condition: template
+    value_template: "{{ trigger.event.data.entity_id.startswith('device_tracker.') }}"
+actions:
+  - action: notify.notify
+    data:
+      title: "Ny enhet i nätverket"
+      message: "{{ trigger.event.data.entity_id }}"

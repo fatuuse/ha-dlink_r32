@@ -1,0 +1,12 @@
+# Notis när internet går ner i mer än 2 minuter.
+alias: "Router: internet nere"
+triggers:
+  - trigger: state
+    entity_id: binary_sensor.d_link_r32_internet
+    to: "off"
+    for: "00:02:00"
+actions:
+  - action: notify.notify
+    data:
+      title: "Internet nere"
+      message: "Routern har tappat internetanslutningen."

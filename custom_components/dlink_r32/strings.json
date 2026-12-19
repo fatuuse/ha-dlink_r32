@@ -1,0 +1,179 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "D-Link R32",
+        "description": "Connect to the router over the local network.",
+        "data": {
+          "host": "Host",
+          "username": "Username",
+          "password": "Password"
+        },
+        "data_description": {
+          "host": "IP address or host name of the router, e.g. 192.168.0.1.",
+          "username": "Usually Admin.",
+          "password": "The password for the router web interface."
+        }
+      },
+      "reauth_confirm": {
+        "title": "Sign in again",
+        "description": "The router rejected the saved credentials.",
+        "data": {
+          "username": "Username",
+          "password": "Password"
+        }
+      },
+      "reconfigure": {
+        "title": "Change connection",
+        "data": {
+          "host": "Host",
+          "username": "Username",
+          "password": "Password"
+        },
+        "data_description": {
+          "host": "IP address or host name of the router, e.g. 192.168.0.1.",
+          "username": "Usually Admin.",
+          "password": "The password for the router web interface."
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Could not reach the router.",
+      "invalid_auth": "Wrong username or password.",
+      "unsupported_device": "The router answered, but not in a supported format.",
+      "unknown": "Unexpected error, see the log.",
+      "locked": "The router blocks sign-in after failed attempts. Wait and try again."
+    },
+    "abort": {
+      "already_configured": "This router is already configured.",
+      "reauth_successful": "Signed in again.",
+      "reconfigure_successful": "Connection updated.",
+      "unique_id_mismatch": "This is a different router."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "D-Link R32",
+        "menu_options": {
+          "settings": "Settings",
+          "debug": "Create debug report"
+        }
+      },
+      "settings": {
+        "title": "Settings",
+        "data": {
+          "scan_interval": "Update interval"
+        },
+        "data_description": {
+          "scan_interval": "Seconds between refreshes."
+        }
+      },
+      "debug": {
+        "title": "Debug report",
+        "description": "Calls the router's read-only API actions and writes the answers to a file in the config folder. Passwords, names, MAC prefixes, IPv6 and public IPs are removed. Check the file before sharing it."
+      }
+    },
+    "abort": {
+      "debug_written": "Debug report written to {path}",
+      "debug_failed": "The debug report could not be written, see the log.",
+      "not_loaded": "The integration must be loaded first."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "connected_clients": {
+        "name": "Connected clients"
+      },
+      "wifi_2_4_clients": {
+        "name": "Wi-Fi 2.4 GHz clients"
+      },
+      "wifi_5_clients": {
+        "name": "Wi-Fi 5 GHz clients"
+      },
+      "lan_clients": {
+        "name": "Wired clients"
+      },
+      "wan_status": {
+        "name": "WAN status"
+      },
+      "wan_ip": {
+        "name": "WAN IP address"
+      },
+      "firmware": {
+        "name": "Firmware"
+      },
+      "internet_connected_since": {
+        "name": "Internet connected since"
+      },
+      "tx_rate": {
+        "name": "{interface} sent rate"
+      },
+      "rx_rate": {
+        "name": "{interface} received rate"
+      },
+      "sent": {
+        "name": "{interface} sent"
+      },
+      "received": {
+        "name": "{interface} received"
+      },
+      "errors": {
+        "name": "{interface} errors"
+      },
+      "sessions": {
+        "name": "{interface} sessions"
+      },
+      "signal_strength": {
+        "name": "Signal strength"
+      },
+      "connection": {
+        "name": "Connection",
+        "state": {
+          "wifi_2_4": "Wi-Fi 2.4 GHz",
+          "wifi_5": "Wi-Fi 5 GHz",
+          "lan": "Wired",
+          "offline": "Offline",
+          "unknown": "Unknown"
+        }
+      },
+      "last_seen": {
+        "name": "Last seen"
+      },
+      "ip_address": {
+        "name": "IP address"
+      },
+      "active_flows": {
+        "name": "Active flows"
+      }
+    },
+    "binary_sensor": {
+      "internet": {
+        "name": "Internet"
+      }
+    }
+  },
+  "exceptions": {
+    "cannot_connect": {
+      "message": "Could not reach the router: {error}"
+    },
+    "invalid_auth": {
+      "message": "The router rejected the credentials."
+    },
+    "unsupported_response": {
+      "message": "Unsupported router response: {error}"
+    },
+    "reboot_failed": {
+      "message": "Reboot failed: {error}"
+    },
+    "locked": {
+      "message": "Sign-in temporarily blocked by the router: {error}"
+    }
+  },
+  "issues": {
+    "unsupported_firmware": {
+      "title": "{title}: unsupported router response",
+      "description": "The router answered, but the client list could not be read. Create a debug report under the integration's Configure menu and attach it to an issue on GitHub."
+    }
+  }
+}
