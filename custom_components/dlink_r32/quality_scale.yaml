@@ -5,9 +5,7 @@ rules:
     status: exempt
     comment: No service actions.
   appropriate-polling: done
-  brands:
-    status: todo
-    comment: No brand images yet.
+  brands: done
   common-modules: done
   config-flow-test-coverage:
     status: todo
