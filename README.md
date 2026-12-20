@@ -12,6 +12,9 @@ Lokal integration (ingen moln) för D-Link EAGLE PRO AI R32.
 - **Knapp:** starta om routern.
 - **Diagnostik** och **debugrapport** utan lösenord, namn eller publika IP-adresser.
 
+## Ikon
+Integrationens ikon ligger i `custom_components/dlink_r32/brand/` och visas från Home Assistant 2026.3.
+
 ## Installation
 1. HACS → Integrationer → ⋮ → Anpassade arkiv → `https://github.com/fatuuse/ha-dlink-r32` (Integration).
 2. Installera **D-Link R32** och starta om Home Assistant.

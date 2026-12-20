@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.0.3] - 2026-12-20
+
 ### Changed
 - Verified against a real R32 (firmware 1.11.02): sign-in, batch request and parsing work.
 - Router MAC read from `DeviceMACAddress` (stable unique id).
@@ -9,6 +11,10 @@
 - Per-client sensors are created the first time a client is connected (trackers for all).
 - Tracker attribute `blocked` (parental control state).
 - Redaction now case-insensitive (`Hostname` was not removed).
+- pytest `asyncio_mode = auto` so `tests_ha` runs with pytest-homeassistant-custom-component.
+- Brand icon in `brand/` (`icon.png` 256 px, `icon@2x.png` 512 px); shown from Home Assistant 2026.3.
+- Hassfest and the Home Assistant tests also run monthly (cron) to catch breaking changes in new Home Assistant versions.
+- HACS validation moved to its own workflow (`hacs.yml`); `validate.yml` runs hassfest only.
 
 ## [0.0.2] - 2026-12-19
 
