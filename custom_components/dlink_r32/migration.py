@@ -10,7 +10,11 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 
 from .const import DOMAIN
-from .ids import client_unique_id, parse_legacy_client_unique_id
+from .ids import (
+    client_unique_id,
+    parse_client_unique_id,
+    parse_legacy_client_unique_id,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -27,17 +31,20 @@ async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         _async_fix_tracker_unique_ids(hass, entry)
         hass.config_entries.async_update_entry(entry, minor_version=3)
         _LOGGER.debug("Migrated config entry to version 1.3")
+    if entry.minor_version < 4:
+        _async_unprefix_tracker_unique_ids(hass, entry)
+        hass.config_entries.async_update_entry(entry, minor_version=4)
+        _LOGGER.debug("Migrated config entry to version 1.4")
     return True
 
 
 @callback
 def _async_fix_tracker_unique_ids(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """1.2 -> 1.3: trackers registered with the bare MAC as unique id.
+    """1.2 -> 1.3: remove bare-MAC tracker duplicates created by 0.0.6.
 
-    Up to 0.0.6 the tracker reported the bare MAC (ScannerEntity's default),
-    so 0.0.6 registered a second tracker next to the migrated one. The
-    duplicate is removed and the migrated tracker, with the original entity id
-    and history, takes over. A bare id without a migrated twin is renamed.
+    0.0.6 migrated tracker ids to the prefixed form, but the tracker still
+    reported the bare MAC, so a second tracker was registered. The migrated
+    tracker keeps the original entity id and history; the duplicate goes.
     """
     router = entry.unique_id or entry.entry_id
     registry = er.async_get(hass)
@@ -47,11 +54,33 @@ def _async_fix_tracker_unique_ids(hass: HomeAssistant, entry: ConfigEntry) -> No
         parsed = parse_legacy_client_unique_id(reg.unique_id)
         if parsed is None or parsed[1] is not None:
             continue
-        new_id = client_unique_id(router, parsed[0])
-        if registry.async_get_entity_id(Platform.DEVICE_TRACKER, DOMAIN, new_id):
+        twin = client_unique_id(router, parsed[0])
+        if registry.async_get_entity_id(Platform.DEVICE_TRACKER, DOMAIN, twin):
             registry.async_remove(reg.entity_id)
-        else:
-            registry.async_update_entity(reg.entity_id, new_unique_id=new_id)
+
+
+@callback
+def _async_unprefix_tracker_unique_ids(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """1.3 -> 1.4: trackers use the bare MAC as unique id again.
+
+    Home Assistant's ScannerEntity is built around the MAC as unique id;
+    overriding it left trackers without device and state. Sensors keep the
+    prefixed ids. A bare-MAC duplicate, if any, is removed first.
+    """
+    router = entry.unique_id or entry.entry_id
+    registry = er.async_get(hass)
+    for reg in er.async_entries_for_config_entry(registry, entry.entry_id):
+        if reg.domain != Platform.DEVICE_TRACKER:
+            continue
+        parsed = parse_client_unique_id(router, reg.unique_id)
+        if parsed is None or parsed[1] is not None:
+            continue
+        mac = parsed[0]
+        if duplicate := registry.async_get_entity_id(
+            Platform.DEVICE_TRACKER, DOMAIN, mac
+        ):
+            registry.async_remove(duplicate)
+        registry.async_update_entity(reg.entity_id, new_unique_id=mac)
 
 
 async def _async_prefix_client_unique_ids(
