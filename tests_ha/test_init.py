@@ -251,21 +251,25 @@ async def test_tracker_consider_home(
     tracker = er.async_get(hass).async_get_entity_id(
         "device_tracker", DOMAIN, f"{ROUTER_MAC}_{mac}"
     )
-    assert tracker is not None
+    assert tracker is not None, "tracker not registered with prefixed id"
+    reg_entry = er.async_get(hass).async_get(tracker)
+    assert reg_entry is not None
+    assert reg_entry.disabled_by is None, f"tracker disabled: {reg_entry.disabled_by}"
+    assert hass.states.get(tracker) is not None, "tracker has no state after setup"
     clients = dict(router_data.clients)
     clients[mac] = replace(clients[mac], connected=False)
     mock_api.async_fetch_data.return_value = replace(router_data, clients=clients)
     await coordinator.async_refresh()
     await hass.async_block_till_done()
     state = hass.states.get(tracker)
-    assert state is not None
+    assert state is not None, "tracker state missing after disconnect"
     assert state.state == "home"
 
     coordinator.last_active[mac] -= coordinator.consider_home
     await coordinator.async_refresh()
     await hass.async_block_till_done()
     state = hass.states.get(tracker)
-    assert state is not None
+    assert state is not None, "tracker state missing after consider_home"
     assert state.state == "not_home"
 
 
