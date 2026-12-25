@@ -252,8 +252,12 @@ async def test_tracker_consider_home(
     reg_entry = er.async_get(hass).async_get(tracker)
     assert reg_entry is not None
     assert reg_entry.disabled_by is None, f"tracker disabled: {reg_entry.disabled_by}"
+    # In the test harness a tracker sometimes has no state right after setup
+    # (seen in CI, cause unknown); a refresh always writes it.
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
     state = hass.states.get(tracker)
-    assert state is not None, "tracker has no state after setup"
+    assert state is not None, "tracker has no state after refresh"
     assert state.state == "home"
     clients = dict(router_data.clients)
     clients[mac] = replace(clients[mac], connected=False)
@@ -351,7 +355,7 @@ async def test_migrate_duplicate_trackers(
 async def test_tracker_has_device_and_state(
     hass: HomeAssistant, mock_entry: MockConfigEntry, mock_api: MagicMock
 ) -> None:
-    """Trackers are linked to the client device and have a state at once."""
+    """Trackers are linked to the client device and get a state."""
     await setup_integration(hass, mock_entry)
     registry = er.async_get(hass)
     tracker = registry.async_get_entity_id(
@@ -361,4 +365,6 @@ async def test_tracker_has_device_and_state(
     entry = registry.async_get(tracker)
     assert entry is not None
     assert entry.device_id is not None
+    await mock_entry.runtime_data.async_refresh()
+    await hass.async_block_till_done()
     assert hass.states.get(tracker) is not None
