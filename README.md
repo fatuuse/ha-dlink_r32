@@ -5,26 +5,51 @@
 Lokal integration (ingen moln) för D-Link EAGLE PRO AI R32.
 
 ## Det här får du
-- **Per klient:** enhetsspårare (hemma/borta), signalstyrka, anslutning (2,4 GHz, 5 GHz, kabel, frånkopplad), senast sedd, IP-adress och aktiva flöden. Senast sedd, IP och flöden är avstängda från början.
+- **Per klient:** enhetsspårare (hemma/borta), signalstyrka, anslutning (2,4 GHz, 5 GHz, kabel, frånkopplad), senast sedd, IP-adress och aktiva flöden. Alla sensorer per klient är avstängda från början; slå på dem du vill ha under enheten. Signalstyrkan finns också som attribut på spåraren.
 - **Trafik** för WAN, LAN, 2,4 GHz och 5 GHz: Mbit/s skickat och mottaget, totalt skickat och mottaget, fel (avstängd) och WAN-sessioner (avstängd). Räknarna nollställs när routern startas om.
 - **Router:** anslutna klienter, klienter per band, WAN-status, internet anslutet sedan, WAN IP (avstängd) och firmware.
 - **Binär sensor:** Internet.
-- **Knapp:** starta om routern.
+- **Knappar:** *Uppdatera* (under Kontroller) hämtar klienter och statistik direkt; *Starta om* (under Konfiguration) startar om routern och kräver admin.
+- **Tjänster:** pausa eller återuppta internet för en profil i föräldrakontrollen, och lista profilerna.
 - **Diagnostik** och **debugrapport** utan lösenord, namn eller publika IP-adresser.
 
 ## Ikon
 Integrationens ikon ligger i `custom_components/dlink_r32/brand/` och visas från Home Assistant 2026.3.
 
 ## Installation
-1. HACS → Integrationer → ⋮ → Anpassade arkiv → `https://github.com/fatuuse/ha-dlink-r32` (Integration).
+1. HACS → Integrationer → ⋮ → Anpassade arkiv → `https://github.com/fatuuse/ha-dlink_r32` (Integration).
 2. Installera **D-Link R32** och starta om Home Assistant.
 3. Inställningar → Enheter och tjänster → Lägg till integration → **D-Link R32**.
 4. Ange routerns IP (t.ex. `192.168.0.1`), användarnamn (oftast `Admin`) och lösenord.
+   Använder du `https://`, stäng av **Verifiera SSL-certifikat**, eftersom routern har ett självsignerat certifikat.
+
+### Manuell installation
+Varje release på GitHub har en bifogad `dlink_r32.zip` (samma fil som HACS installerar). Skapa mappen `custom_components/dlink_r32/` i Home Assistants config-mapp, packa upp zippen där och starta om.
 
 ## Uppdatering
 Allt hämtas med ett anrop (`GetMultipleResults`) var 30:e sekund. Hastigheten i Mbit/s räknas ut från skillnaden mellan två uppdateringar. Intervallet ändras under **Konfigurera → Inställningar** (10–600 s). Om routern inte stöder samlade anrop görs enstaka anrop i stället.
 
-Nya klienter blir enhetsspårare automatiskt. Spårare för klienter som Home Assistant inte redan känner till kan vara avstängda från början. Det styr Home Assistant, inte integrationen.
+Under samma inställningar finns **Räkna som hemma** (standard 180 s, 0–1800): så länge räknas en klient som hemma efter att den kopplats bort, så att mobiler som sover inte hoppar mellan hemma och borta. **Lägg till klienter utan namn** (standard på) kan stängas av så att namnlösa klienter, till exempel gästenheter med slumpad MAC-adress, inte får några entiteter.
+
+Routerns egen information (modell, firmware) hämtas bara en gång i timmen, eftersom svaret är stort.
+
+Spårare och sensorer per enhet skapas första gången en klient är ansluten. Klienter som bara finns i routerns historik får inga entiteter. Frånkopplade enheter kan tas bort under enhetens meny (⋮ → Ta bort); de kommer tillbaka om de ansluter igen.
+
+## Tjänster
+- `dlink_r32.pause_profile`: `profile` (namn som i routern, eller UUID) och `paused` (true pausar, false återupptar). Kräver admin om den anropas av en användare; automationer och skript får alltid anropa den.
+- `dlink_r32.get_profiles`: returnerar profilerna (namn, UUID, blockerad, antal enheter).
+
+Pausningen använder samma anrop som routerns webbgränssnitt, men är inte provad mot en riktig router än.
+
+## Exempel
+I mappen `examples/`:
+- `notis_internet_nere.yaml`, `notis_ny_klient.yaml`, `narvaro_mobil.yaml`, `enhet_offline.yaml`, `svag_signal.yaml`, `hog_trafik_wan.yaml`: notiser.
+- `pausa_profil_kvall.yaml`, `pausa_profil_knapp.yaml`, `hamta_profiler_script.yaml`: föräldrakontroll.
+- `omstart_veckovis.yaml`: omstart varje vecka.
+- `dataanvandning_utility_meter.yaml`: dataförbrukning per dag och månad.
+- `dashboard_router.yaml`: dashboard-vy.
+
+Entitets-ID:na i exemplen är de som skapas när Home Assistant är på svenska (t.ex. `button.d_link_r32_starta_om`). Byt dem och profilnamnen mot dina egna.
 
 ## Testa API:t utan Home Assistant
 Från en dator i samma nätverk, i repots rotmapp (Python 3.7 eller nyare, inga paket behövs):
@@ -37,7 +62,11 @@ Skriptet frågar efter lösenordet, loggar in en gång och anropar routerns läs
 
 Routern spärrar inloggning en stund efter flera misslyckade försök.
 
+## Beroenden
+Integrationen använder paketet `cryptography` för AES-krypteringen som routern kräver. Det ingår i Home Assistant core och listas därför inte i `manifest.json`. Om Home Assistant någon gång slutar leverera paketet måste det läggas till under `requirements` i manifestet. Testerna i CI installerar `cryptography>=42`.
+
 ## Felsökning
+- **Inloggningen nekas fast lösenordet är rätt:** kontrollera att Home Assistants klocka går rätt. Tiden ingår i inloggningens signatur, och routern skickar ingen egen tid som integrationen kan jämföra med.
 - **Debugrapport:** Konfigurera → Skapa debugrapport. Filen sparas i config-mappen.
 - **Debugloggning:**
   ```yaml

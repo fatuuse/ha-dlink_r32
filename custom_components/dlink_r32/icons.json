@@ -72,6 +72,19 @@
           "off": "mdi:web-off"
         }
       }
+    },
+    "button": {
+      "refresh": {
+        "default": "mdi:refresh"
+      }
+    }
+  },
+  "services": {
+    "pause_profile": {
+      "service": "mdi:pause-circle"
+    },
+    "get_profiles": {
+      "service": "mdi:account-group"
     }
   }
 }

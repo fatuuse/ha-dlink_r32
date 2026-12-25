@@ -1,0 +1,12 @@
+# Startar om routern varje måndag kl. 04:00.
+alias: "Router: omstart varje vecka"
+triggers:
+  - trigger: time
+    at: "04:00:00"
+conditions:
+  - condition: time
+    weekday: [mon]
+actions:
+  - action: button.press
+    target:
+      entity_id: button.d_link_r32_starta_om

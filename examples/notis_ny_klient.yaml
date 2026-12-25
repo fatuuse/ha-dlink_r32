@@ -1,15 +1,26 @@
-# Notis när en ny enhetsspårare skapas (ny klient i nätverket).
-alias: "Router: ny klient"
+# Notis när en ny enhet ansluter till routern för första gången
+# (integrationen skapar då en ny enhetsspårare).
+# Byt notify.notify mot din notistjänst, t.ex. notify.mobile_app_din_telefon.
+alias: "Router: ny enhet ansluten"
 triggers:
   - trigger: event
     event_type: entity_registry_updated
     event_data:
       action: create
 conditions:
+  # Bara spårare från D-Link R32-integrationen
   - condition: template
-    value_template: "{{ trigger.event.data.entity_id.startswith('device_tracker.') }}"
+    value_template: >-
+      {{ trigger.event.data.entity_id.startswith('device_tracker.')
+         and trigger.event.data.entity_id in integration_entities('dlink_r32') }}
 actions:
+  # Vänta tills entiteten har fått sitt första tillstånd
+  - delay: "00:00:05"
   - action: notify.notify
     data:
       title: "Ny enhet i nätverket"
-      message: "{{ trigger.event.data.entity_id }}"
+      message: >-
+        {% set e = trigger.event.data.entity_id %}
+        {{ state_attr(e, 'friendly_name') or e }} har anslutit
+        (IP {{ state_attr(e, 'ip') or 'okänd' }},
+        {{ state_attr(e, 'connection') or 'okänd anslutning' }}).

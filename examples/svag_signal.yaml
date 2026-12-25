@@ -1,0 +1,15 @@
+# Notis när en trådlös enhet har svag signal i 10 minuter.
+# Byt sensor.kamera_signalstyrka mot din enhets signalsensor. Sensorn är
+# avstängd från början; slå på den under enheten.
+alias: "Router: svag Wi-Fi-signal"
+triggers:
+  - trigger: numeric_state
+    entity_id: sensor.kamera_signalstyrka
+    below: 30
+    for: "00:10:00"
+actions:
+  - action: notify.notify
+    data:
+      message: >-
+        {{ state_attr(trigger.entity_id, 'friendly_name') }} har svag signal
+        ({{ trigger.to_state.state }} %).

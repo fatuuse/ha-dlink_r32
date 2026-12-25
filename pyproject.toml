@@ -1,11 +1,11 @@
 [project]
-name = "ha-dlink-r32"
-version = "0.0.3"
+name = "ha-dlink_r32"
+version = "0.0.6"
 description = "Home Assistant custom integration for the D-Link R32 router"
 requires-python = ">=3.13"
 
 [dependency-groups]
-test = ["aiohttp", "cryptography", "pytest", "ruff", "mypy"]
+test = ["aiohttp", "cryptography>=42", "pytest", "ruff", "mypy"]
 test-ha = ["pytest-homeassistant-custom-component"]
 
 [tool.ruff]
@@ -37,6 +37,16 @@ strict = true
 follow_imports = "silent"
 ignore_missing_imports = true
 files = [
+    "custom_components/dlink_r32/api.py",
+    "custom_components/dlink_r32/coordinator.py",
     "custom_components/dlink_r32/hnap.py",
+    "custom_components/dlink_r32/ids.py",
     "custom_components/dlink_r32/models.py",
+    "custom_components/dlink_r32/summaries.py",
 ]
+
+# Without Home Assistant installed (local runs) its base classes are Any. CI
+# installs Home Assistant, so the real types are checked there.
+[[tool.mypy.overrides]]
+module = ["custom_components.dlink_r32.coordinator", "dlink_r32.coordinator"]
+disallow_subclassing_any = false

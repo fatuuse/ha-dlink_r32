@@ -1,0 +1,22 @@
+pause_profile:
+  fields:
+    profile:
+      required: true
+      example: "Kids"
+      selector:
+        text:
+    paused:
+      default: true
+      selector:
+        boolean:
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: dlink_r32
+
+get_profiles:
+  fields:
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: dlink_r32

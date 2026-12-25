@@ -7,12 +7,14 @@
         "data": {
           "host": "Host",
           "username": "Username",
-          "password": "Password"
+          "password": "Password",
+          "verify_ssl": "Verify SSL certificate"
         },
         "data_description": {
           "host": "IP address or host name of the router, e.g. 192.168.0.1.",
           "username": "Usually Admin.",
-          "password": "The password for the router web interface."
+          "password": "The password for the router web interface.",
+          "verify_ssl": "Only used with https://. Turn off for the router's own self-signed certificate."
         }
       },
       "reauth_confirm": {
@@ -28,12 +30,14 @@
         "data": {
           "host": "Host",
           "username": "Username",
-          "password": "Password"
+          "password": "Password",
+          "verify_ssl": "Verify SSL certificate"
         },
         "data_description": {
           "host": "IP address or host name of the router, e.g. 192.168.0.1.",
           "username": "Usually Admin.",
-          "password": "The password for the router web interface."
+          "password": "The password for the router web interface.",
+          "verify_ssl": "Only used with https://. Turn off for the router's own self-signed certificate."
         }
       }
     },
@@ -63,10 +67,14 @@
       "settings": {
         "title": "Settings",
         "data": {
-          "scan_interval": "Update interval"
+          "scan_interval": "Update interval",
+          "consider_home": "Consider home",
+          "track_unknown": "Add clients without a name"
         },
         "data_description": {
-          "scan_interval": "Seconds between refreshes."
+          "scan_interval": "Seconds between refreshes.",
+          "consider_home": "Seconds a client still counts as home after it disconnected. Phones often drop Wi-Fi while asleep. 0 = away at once.",
+          "track_unknown": "Off: clients the router lists without a name get no tracker or sensors. Existing entities are kept."
         }
       },
       "debug": {
@@ -151,6 +159,11 @@
       "internet": {
         "name": "Internet"
       }
+    },
+    "button": {
+      "refresh": {
+        "name": "Refresh"
+      }
     }
   },
   "exceptions": {
@@ -168,12 +181,57 @@
     },
     "locked": {
       "message": "Sign-in temporarily blocked by the router: {error}"
+    },
+    "profiles_failed": {
+      "message": "Could not read parental control profiles: {error}"
+    },
+    "profile_not_found": {
+      "message": "No parental control profile named {profile}."
+    },
+    "pause_failed": {
+      "message": "Could not change internet pause: {error}"
+    },
+    "no_loaded_entry": {
+      "message": "No loaded D-Link R32 router was found."
+    },
+    "multiple_entries": {
+      "message": "Several routers are set up; choose one with config_entry_id."
     }
   },
   "issues": {
     "unsupported_firmware": {
       "title": "{title}: unsupported router response",
       "description": "The router answered, but the client list could not be read. Create a debug report under the integration's Configure menu and attach it to an issue on GitHub."
+    }
+  },
+  "services": {
+    "pause_profile": {
+      "name": "Pause internet for profile",
+      "description": "Pauses or resumes internet for all devices in a parental control profile.",
+      "fields": {
+        "profile": {
+          "name": "Profile",
+          "description": "Profile name (as in the router) or UUID."
+        },
+        "paused": {
+          "name": "Paused",
+          "description": "On pauses internet, off resumes it."
+        },
+        "config_entry_id": {
+          "name": "Router",
+          "description": "Only needed when several routers are set up."
+        }
+      }
+    },
+    "get_profiles": {
+      "name": "Get profiles",
+      "description": "Returns the router's parental control profiles (name, UUID, blocked, number of devices).",
+      "fields": {
+        "config_entry_id": {
+          "name": "Router",
+          "description": "Only needed when several routers are set up."
+        }
+      }
     }
   }
 }

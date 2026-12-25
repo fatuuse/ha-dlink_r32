@@ -1,0 +1,15 @@
+# Notis när en viktig enhet (t.ex. kamera eller värmepump) har varit
+# frånkopplad från routern i 15 minuter.
+alias: "Router: enhet frånkopplad"
+triggers:
+  - trigger: state
+    entity_id:
+      - device_tracker.kamera
+      - device_tracker.varmepump
+    to: "not_home"
+    for: "00:15:00"
+actions:
+  - action: notify.notify
+    data:
+      title: "Enhet frånkopplad"
+      message: "{{ state_attr(trigger.entity_id, 'friendly_name') }} är inte ansluten till routern."

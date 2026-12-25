@@ -31,6 +31,7 @@ from .models import (
     ClientConnection,
     DeviceSettings,
     InterfaceStats,
+    ParentalProfile,
     RouterClient,
     RouterData,
     RouterInterface,
@@ -54,6 +55,8 @@ ACTION_WAN_SETTINGS: Final = "GetWanSettings"
 ACTION_INTERNET_UPTIME: Final = "GetInternetConnUpTime"
 ACTION_INTERFACE_STATS: Final = "GetInterfaceStatistics"
 ACTION_REBOOT: Final = "Reboot"
+ACTION_PROFILES: Final = "GetProfileListSettingsv1Lite"
+ACTION_PAUSE_PROFILE: Final = "SetParentalControlv2ProfileInternetPause"
 
 # Actions that never carry an API-CONTENT hash (as in the web interface).
 NO_CONTENT_ACTIONS: Final = frozenset({ACTION_LOGIN, ACTION_DEVICE_SETTINGS})
@@ -89,8 +92,11 @@ class Call:
         return f"<{self.action}>{self.body}</{self.action}>"
 
 
-POLL_CALLS: Final = (
-    Call(ACTION_DEVICE_SETTINGS),
+DEVICE_CALL: Final = Call(ACTION_DEVICE_SETTINGS)
+
+# Polled every refresh. GetDeviceSettings (large: lists every action) is added
+# only when the cached device info is old, see DlinkR32Api.
+BASE_POLL_CALLS: Final = (
     Call(ACTION_CLIENT_INFO),
     Call(ACTION_WAN_STATUS),
     Call(ACTION_WAN_SETTINGS, f"<WANID>{WAN_ID}</WANID>"),
@@ -100,12 +106,14 @@ POLL_CALLS: Final = (
         for name in INTERFACE_NAMES
     ),
 )
+POLL_CALLS: Final = (DEVICE_CALL, *BASE_POLL_CALLS)
 REQUIRED_ACTIONS: Final = frozenset({ACTION_DEVICE_SETTINGS, ACTION_CLIENT_INFO})
 
 # Read-only actions probed by the debug report.
 DEBUG_CALLS: Final = (
     *POLL_CALLS,
     Call(ACTION_CLIENT_INFO_LEGACY),
+    Call(ACTION_PROFILES),
     Call("GetClientStatistics"),
     Call("GetClientTrafficHistory"),
     Call("GetQoSHeavyFlow"),
@@ -203,6 +211,15 @@ def build_envelope(calls: Iterable[Call] | Call, multiple: bool = False) -> str:
     )
 
 
+def pause_profile_call(uuid: str, paused: bool) -> Call:
+    """Pause or resume internet for a parental control profile."""
+    return Call(
+        ACTION_PAUSE_PROFILE,
+        f"<UUID>{escape(uuid)}</UUID><Enabled>{'true' if paused else 'false'}"
+        "</Enabled>",
+    )
+
+
 def login_request_call(username: str) -> Call:
     """First login step."""
     return Call(
@@ -263,15 +280,28 @@ def _key_bytes(private_key: str) -> bytes:
     return key
 
 
+_ZERO_BLOCK: Final = bytes(16)
+
+
 def _ctr_keystream(key: bytes, iv: bytes, blocks: int) -> bytes:
-    """CryptoJS CTR: only the last 32-bit word of the counter is incremented."""
-    encryptor = Cipher(algorithms.AES(key), modes.ECB()).encryptor()  # noqa: S305
+    """AES-CTR keystream with CryptoJS counter rules.
+
+    CryptoJS increments only the last 32-bit word of the counter (it wraps
+    without carrying), while standard CTR carries into the whole block. Each
+    block therefore gets its own CTR counter: encrypting zeros yields exactly
+    AES(counter block).
+    """
+    algorithm = algorithms.AES(key)
     prefix, counter = iv[:12], int.from_bytes(iv[12:], "big")
-    stream = b"".join(
-        encryptor.update(prefix + ((counter + i) & 0xFFFFFFFF).to_bytes(4, "big"))
+    return b"".join(
+        Cipher(
+            algorithm,
+            modes.CTR(prefix + ((counter + i) & 0xFFFFFFFF).to_bytes(4, "big")),
+        )
+        .encryptor()
+        .update(_ZERO_BLOCK)
         for i in range(blocks)
     )
-    return stream + encryptor.finalize()
 
 
 def _xor(data: bytes, stream: bytes) -> bytes:
@@ -282,7 +312,10 @@ def encrypt_content(private_key: str, body: str, iv: bytes | None = None) -> str
     """Return the API-CONTENT header value for a request body."""
     key = _key_bytes(private_key)
     iv = iv if iv is not None else os.urandom(16)
-    plain = hashlib.md5(body.encode()).hexdigest().upper().encode()  # noqa: S324
+    # MD5 is the router's integrity check of the request body, not a password
+    # hash; login requests never get an API-CONTENT header.
+    digest = hashlib.md5(body.encode(), usedforsecurity=False).hexdigest()
+    plain = digest.upper().encode()
     pad = 16 - len(plain) % 16
     plain += bytes([pad]) * pad
     cipher = _xor(plain, _ctr_keystream(key, iv, len(plain) // 16))
@@ -311,7 +344,7 @@ def content_matches(private_key: str, header: str | None, body: str) -> bool:
     """Whether a response API-CONTENT header matches the body."""
     if not header:
         return False
-    expected = hashlib.md5(body.encode()).hexdigest().upper()  # noqa: S324
+    expected = hashlib.md5(body.encode(), usedforsecurity=False).hexdigest().upper()
     return decrypt_content(private_key, header) == expected
 
 
@@ -538,12 +571,50 @@ def parse_interfaces(root: ET.Element) -> dict[RouterInterface, InterfaceStats]:
     return result
 
 
-def parse_router_data(root: ET.Element, tz: tzinfo) -> RouterData:
-    """Parse a full refresh (batched or merged single responses)."""
+def parse_profiles(root: ET.Element) -> list[ParentalProfile]:
+    """Parse GetProfileListSettingsv1Lite."""
+    response = check_action(root, ACTION_PROFILES)
+    profiles: list[ParentalProfile] = []
+    for item in response.iter("ParentalProfile"):
+        uuid = _text(item, "UUID")
+        if not uuid:
+            continue
+        devices_node = _find(item, "Devices")
+        devices = (
+            ()
+            if devices_node is None
+            else tuple(
+                mac
+                for node in devices_node.iter("string")
+                if (mac := normalize_mac(node.text))
+            )
+        )
+        profiles.append(
+            ParentalProfile(
+                uuid=uuid,
+                name=_text(item, "Name") or uuid,
+                blocked=(_text(item, "State") or "").upper() == "BLOCKED",
+                devices=devices,
+            )
+        )
+    return profiles
+
+
+def parse_router_data(
+    root: ET.Element, tz: tzinfo, device: DeviceSettings | None = None
+) -> RouterData:
+    """Parse a full refresh (batched or merged single responses).
+
+    ``device`` is used when the refresh did not include GetDeviceSettings.
+    """
     clients = parse_clients(root, tz)
     online = [client for client in clients.values() if client.connected]
+    if _find(root, f"{ACTION_DEVICE_SETTINGS}Response") is not None:
+        device = parse_device_settings(root)
+    elif device is None:
+        raise HnapParseError(f"Missing {ACTION_DEVICE_SETTINGS}Response")
     return RouterData(
-        device=parse_device_settings(root),
+        device=device,
         clients=clients,
         wan=parse_wan(root),
         connected_clients=len(online),

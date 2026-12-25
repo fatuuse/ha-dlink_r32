@@ -1,0 +1,17 @@
+# En hjälpare (input_boolean) som pausar/återupptar internet för en profil.
+# Lägg hjälparen på en dashboard, så blir det en strömbrytare.
+input_boolean:
+  pausa_barn:
+    name: Pausa internet för barnen
+    icon: mdi:pause-circle
+
+automation:
+  - alias: "Router: pausa profil via hjälpare"
+    triggers:
+      - trigger: state
+        entity_id: input_boolean.pausa_barn
+    actions:
+      - action: dlink_r32.pause_profile
+        data:
+          profile: "Barn"
+          paused: "{{ trigger.to_state.state == 'on' }}"

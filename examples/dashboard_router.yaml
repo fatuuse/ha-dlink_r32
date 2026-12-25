@@ -1,0 +1,32 @@
+# Dashboard-vy för routern. Klistra in i ett dashboard (Redigera → Råkonfiguration).
+title: Router
+path: router
+cards:
+  - type: entities
+    title: Status
+    entities:
+      - binary_sensor.d_link_r32_internet
+      - sensor.d_link_r32_wan_status
+      - sensor.d_link_r32_internet_ansluten_sedan
+      - sensor.d_link_r32_anslutna_klienter
+      - sensor.d_link_r32_wi_fi_2_4_ghz_klienter
+      - sensor.d_link_r32_wi_fi_5_ghz_klienter
+      - sensor.d_link_r32_tradbundna_klienter
+  - type: history-graph
+    title: WAN (Mbit/s)
+    hours_to_show: 24
+    entities:
+      - sensor.d_link_r32_wan_mottaget_per_sekund
+      - sensor.d_link_r32_wan_skickat_per_sekund
+  - type: statistics-graph
+    title: Data per dag (WAN)
+    chart_type: bar
+    period: day
+    stat_types: [change]
+    entities:
+      - sensor.d_link_r32_wan_mottaget
+      - sensor.d_link_r32_wan_skickat
+  - type: entities
+    title: Åtgärder
+    entities:
+      - button.d_link_r32_starta_om

@@ -2,20 +2,28 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import replace
 from datetime import datetime, timedelta
 from typing import Final
 
-from .models import InterfaceStats, RouterData, RouterInterface
+from .models import InterfaceStats, RouterClient, RouterData, RouterInterface
 
 # Keep "connected since" steady unless it moves more than this.
 CONNECTED_SINCE_TOLERANCE: Final = timedelta(minutes=2)
 
 
-def _rate(current: int, previous: int, elapsed: float) -> float | None:
+def _rate(current: int, previous: int, elapsed: float) -> float:
+    """Mbit/s between two samples of a byte counter.
+
+    The router's counters are 64-bit (values far above 2**32 are seen), so a
+    lower value means the router restarted and the counter began again at 0.
+    Adding the counter maximum would create a huge false peak; instead the
+    current value is the traffic since the restart.
+    """
     delta = current - previous
     if delta < 0:
-        return None  # counter reset (reboot) or wrap
+        delta = current
     return round(delta * 8 / elapsed / 1_000_000, 2)
 
 
@@ -72,3 +80,53 @@ def enrich(
         data.interfaces, previous.interfaces if previous else None, elapsed
     )
     return replace(data, wan=wan, interfaces=interfaces)
+
+
+def merge_client_names(
+    known: Mapping[str, str], clients: Mapping[str, RouterClient]
+) -> tuple[dict[str, str], set[str]]:
+    """Known names updated with current ones, and the MACs whose name changed.
+
+    A client reported without a name keeps its last known name.
+    """
+    names = dict(known)
+    changed: set[str] = set()
+    for mac, client in clients.items():
+        if client.name and names.get(mac) != client.name:
+            names[mac] = client.name
+            changed.add(mac)
+    return names, changed
+
+
+def update_last_active(
+    known: Mapping[str, datetime],
+    clients: Mapping[str, RouterClient],
+    now: datetime,
+) -> dict[str, datetime]:
+    """Last time each client was seen connected.
+
+    Connected clients get ``now``. A client not seen by Home Assistant yet
+    starts from the router's LastSeen, unless that lies in the future
+    (wrong router clock).
+    """
+    active = dict(known)
+    for mac, client in clients.items():
+        if client.connected:
+            active[mac] = now
+        elif mac not in active and client.last_seen and client.last_seen <= now:
+            active[mac] = client.last_seen
+    return active
+
+
+def is_home(
+    connected: bool,
+    last_active: datetime | None,
+    now: datetime,
+    consider_home: timedelta,
+) -> bool:
+    """Connected, or seen connected within ``consider_home``."""
+    if connected:
+        return True
+    if last_active is None:
+        return False
+    return timedelta(0) <= now - last_active < consider_home

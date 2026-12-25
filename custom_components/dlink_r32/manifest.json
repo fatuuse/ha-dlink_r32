@@ -5,10 +5,10 @@
     "@fatuuse"
   ],
   "config_flow": true,
-  "documentation": "https://github.com/fatuuse/ha-dlink-r32",
+  "documentation": "https://github.com/fatuuse/ha-dlink_r32",
   "integration_type": "hub",
   "iot_class": "local_polling",
-  "issue_tracker": "https://github.com/fatuuse/ha-dlink-r32/issues",
+  "issue_tracker": "https://github.com/fatuuse/ha-dlink_r32/issues",
   "requirements": [],
-  "version": "0.0.4"
+  "version": "0.0.6"
 }

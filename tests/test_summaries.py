@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sys
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -11,8 +12,20 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from helpers import fixture
 
 from dlink_r32 import hnap
-from dlink_r32.models import InterfaceStats, RouterInterface
-from dlink_r32.summaries import compute_rates, connected_since, enrich
+from dlink_r32.models import (
+    ClientConnection,
+    InterfaceStats,
+    RouterClient,
+    RouterInterface,
+)
+from dlink_r32.summaries import (
+    compute_rates,
+    connected_since,
+    enrich,
+    is_home,
+    merge_client_names,
+    update_last_active,
+)
 
 NOW = datetime(2026, 12, 19, 12, 0, tzinfo=UTC)
 
@@ -26,11 +39,12 @@ def test_rates_mbit() -> None:
 
 
 def test_rates_reset_and_first_sample() -> None:
-    before = {RouterInterface.LAN: InterfaceStats(sent=100, received=100)}
-    after = {RouterInterface.LAN: InterfaceStats(sent=50, received=200)}
+    # Router restarted: sent counter began again at 0 and is now 1.25 MB.
+    before = {RouterInterface.LAN: InterfaceStats(sent=9_000_000, received=100)}
+    after = {RouterInterface.LAN: InterfaceStats(sent=1_250_000, received=200)}
     stats = compute_rates(after, before, 10)[RouterInterface.LAN]
-    assert stats.tx_rate is None
-    assert stats.rx_rate is not None
+    assert stats.tx_rate == 1.0  # 1.25 MB * 8 / 10 s, not unknown
+    assert stats.rx_rate == 0.0
     assert compute_rates(after, None, 10) is after
 
 
@@ -58,3 +72,55 @@ if __name__ == "__main__":
         if name.startswith("test_") and callable(func):
             func()
             print(f"ok {name}")
+
+
+def _client(mac: str, name: str | None) -> RouterClient:
+    return RouterClient(
+        mac=mac,
+        ip=None,
+        name=name,
+        connection=ClientConnection.LAN,
+        connected=True,
+    )
+
+
+def test_merge_client_names() -> None:
+    a, b, c = "02:00:00:00:00:01", "02:00:00:00:00:02", "02:00:00:00:00:03"
+    names, changed = merge_client_names(
+        {}, {a: _client(a, "Test A"), b: _client(b, None)}
+    )
+    assert names == {a: "Test A"}
+    assert changed == {a}
+    # No name now: last known name is kept, nothing changed.
+    names, changed = merge_client_names(names, {a: _client(a, None)})
+    assert names == {a: "Test A"}
+    assert changed == set()
+    # Renamed in the router, plus a new client.
+    names, changed = merge_client_names(
+        names, {a: _client(a, "Test A2"), c: _client(c, "Test C")}
+    )
+    assert names == {a: "Test A2", c: "Test C"}
+    assert changed == {a, c}
+
+
+def test_consider_home() -> None:
+    a, b, c = "02:00:00:00:00:01", "02:00:00:00:00:02", "02:00:00:00:00:03"
+    old = replace(
+        _client(b, "Test B"), connected=False, last_seen=NOW - timedelta(minutes=1)
+    )
+    future = replace(
+        _client(c, "Test C"), connected=False, last_seen=NOW + timedelta(hours=1)
+    )
+    active = update_last_active({}, {a: _client(a, "Test A"), b: old, c: future}, NOW)
+    assert active == {a: NOW, b: NOW - timedelta(minutes=1)}
+    window = timedelta(minutes=3)
+    # a disconnects: home for three minutes, then away.
+    later = NOW + timedelta(minutes=2)
+    offline = replace(_client(a, "Test A"), connected=False, last_seen=later)
+    active = update_last_active(active, {a: offline}, later)
+    assert active[a] == NOW
+    assert is_home(False, active[a], later, window)
+    assert not is_home(False, active[a], NOW + timedelta(minutes=3), window)
+    assert is_home(True, None, NOW, window)
+    assert not is_home(False, None, NOW, window)
+    assert not is_home(False, NOW - timedelta(seconds=1), NOW, timedelta(0))

@@ -7,12 +7,14 @@
         "data": {
           "host": "Värd",
           "username": "Användarnamn",
-          "password": "Lösenord"
+          "password": "Lösenord",
+          "verify_ssl": "Verifiera SSL-certifikat"
         },
         "data_description": {
           "host": "Routerns IP-adress eller värdnamn, t.ex. 192.168.0.1.",
           "username": "Oftast Admin.",
-          "password": "Lösenordet till routerns webbgränssnitt."
+          "password": "Lösenordet till routerns webbgränssnitt.",
+          "verify_ssl": "Används bara med https://. Stäng av för routerns egna självsignerade certifikat."
         }
       },
       "reauth_confirm": {
@@ -28,12 +30,14 @@
         "data": {
           "host": "Värd",
           "username": "Användarnamn",
-          "password": "Lösenord"
+          "password": "Lösenord",
+          "verify_ssl": "Verifiera SSL-certifikat"
         },
         "data_description": {
           "host": "Routerns IP-adress eller värdnamn, t.ex. 192.168.0.1.",
           "username": "Oftast Admin.",
-          "password": "Lösenordet till routerns webbgränssnitt."
+          "password": "Lösenordet till routerns webbgränssnitt.",
+          "verify_ssl": "Används bara med https://. Stäng av för routerns egna självsignerade certifikat."
         }
       }
     },
@@ -63,10 +67,14 @@
       "settings": {
         "title": "Inställningar",
         "data": {
-          "scan_interval": "Uppdateringsintervall"
+          "scan_interval": "Uppdateringsintervall",
+          "consider_home": "Räkna som hemma",
+          "track_unknown": "Lägg till klienter utan namn"
         },
         "data_description": {
-          "scan_interval": "Sekunder mellan uppdateringar."
+          "scan_interval": "Sekunder mellan uppdateringar.",
+          "consider_home": "Sekunder som en klient fortfarande räknas som hemma efter att den kopplats bort. Mobiler kopplar ofta ner wifi i viloläge. 0 = borta direkt.",
+          "track_unknown": "Av: klienter som routern visar utan namn får ingen spårare eller sensorer. Befintliga entiteter behålls."
         }
       },
       "debug": {
@@ -151,6 +159,11 @@
       "internet": {
         "name": "Internet"
       }
+    },
+    "button": {
+      "refresh": {
+        "name": "Uppdatera"
+      }
     }
   },
   "exceptions": {
@@ -168,12 +181,57 @@
     },
     "locked": {
       "message": "Routern spärrar inloggning tillfälligt: {error}"
+    },
+    "profiles_failed": {
+      "message": "Kunde inte läsa profilerna i föräldrakontrollen: {error}"
+    },
+    "profile_not_found": {
+      "message": "Det finns ingen profil som heter {profile}."
+    },
+    "pause_failed": {
+      "message": "Kunde inte ändra pausen av internet: {error}"
+    },
+    "no_loaded_entry": {
+      "message": "Ingen laddad D-Link R32-router hittades."
+    },
+    "multiple_entries": {
+      "message": "Flera routrar är konfigurerade; välj en med config_entry_id."
     }
   },
   "issues": {
     "unsupported_firmware": {
       "title": "{title}: routerns svar stöds inte",
       "description": "Routern svarade, men klientlistan gick inte att läsa. Skapa en debugrapport under integrationens Konfigurera-meny och bifoga den i ett ärende på GitHub."
+    }
+  },
+  "services": {
+    "pause_profile": {
+      "name": "Pausa internet för profil",
+      "description": "Pausar eller återupptar internet för alla enheter i en profil i föräldrakontrollen.",
+      "fields": {
+        "profile": {
+          "name": "Profil",
+          "description": "Profilens namn (som i routern) eller UUID."
+        },
+        "paused": {
+          "name": "Pausad",
+          "description": "På pausar internet, av återupptar."
+        },
+        "config_entry_id": {
+          "name": "Router",
+          "description": "Behövs bara om flera routrar är konfigurerade."
+        }
+      }
+    },
+    "get_profiles": {
+      "name": "Hämta profiler",
+      "description": "Returnerar routerns profiler i föräldrakontrollen (namn, UUID, blockerad, antal enheter).",
+      "fields": {
+        "config_entry_id": {
+          "name": "Router",
+          "description": "Behövs bara om flera routrar är konfigurerade."
+        }
+      }
     }
   }
 }

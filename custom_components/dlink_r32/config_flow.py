@@ -13,7 +13,12 @@ from homeassistant.config_entries import (
     ConfigFlowResult,
     OptionsFlow,
 )
-from homeassistant.const import CONF_HOST, CONF_PASSWORD, CONF_USERNAME
+from homeassistant.const import (
+    CONF_HOST,
+    CONF_PASSWORD,
+    CONF_USERNAME,
+    CONF_VERIFY_SSL,
+)
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import (
@@ -27,11 +32,17 @@ from homeassistant.helpers.selector import (
 
 from .api import DlinkR32Api
 from .const import (
+    CONF_CONSIDER_HOME,
     CONF_SCAN_INTERVAL,
+    CONF_TRACK_UNKNOWN,
+    DEFAULT_CONSIDER_HOME,
     DEFAULT_SCAN_INTERVAL,
     DEFAULT_TITLE,
+    DEFAULT_TRACK_UNKNOWN,
     DEFAULT_USERNAME,
+    DEFAULT_VERIFY_SSL,
     DOMAIN,
+    MAX_CONSIDER_HOME,
     MAX_SCAN_INTERVAL,
     MIN_SCAN_INTERVAL,
     REQUEST_TIMEOUT,
@@ -61,6 +72,10 @@ def _user_schema(defaults: Mapping[str, Any]) -> vol.Schema:
                 CONF_USERNAME, default=defaults.get(CONF_USERNAME, DEFAULT_USERNAME)
             ): str,
             vol.Required(CONF_PASSWORD): PASSWORD_SELECTOR,
+            vol.Required(
+                CONF_VERIFY_SSL,
+                default=defaults.get(CONF_VERIFY_SSL, DEFAULT_VERIFY_SSL),
+            ): bool,
         }
     )
 
@@ -70,7 +85,9 @@ async def _async_validate(
 ) -> tuple[DeviceSettings | None, dict[str, str]]:
     """Sign in and read device settings. Returns (device, errors)."""
     api = DlinkR32Api(
-        async_get_clientsession(hass),
+        async_get_clientsession(
+            hass, verify_ssl=data.get(CONF_VERIFY_SSL, DEFAULT_VERIFY_SSL)
+        ),
         data[CONF_HOST],
         data[CONF_USERNAME],
         data[CONF_PASSWORD],
@@ -104,6 +121,7 @@ class DlinkR32ConfigFlow(ConfigFlow, domain=DOMAIN):
     """Handle a config flow."""
 
     VERSION = 1
+    MINOR_VERSION = 3
 
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
@@ -192,14 +210,19 @@ class DlinkR32OptionsFlow(OptionsFlow):
     async def async_step_settings(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Edit polling interval."""
+        """Edit polling interval and consider-home time."""
         if user_input is not None:
             return self.async_create_entry(
-                data={CONF_SCAN_INTERVAL: int(user_input[CONF_SCAN_INTERVAL])}
+                data={
+                    CONF_SCAN_INTERVAL: int(user_input[CONF_SCAN_INTERVAL]),
+                    CONF_CONSIDER_HOME: int(user_input[CONF_CONSIDER_HOME]),
+                    CONF_TRACK_UNKNOWN: bool(user_input[CONF_TRACK_UNKNOWN]),
+                }
             )
-        current = self.config_entry.options.get(
-            CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL
-        )
+        options = self.config_entry.options
+        current = options.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL)
+        consider_home = options.get(CONF_CONSIDER_HOME, DEFAULT_CONSIDER_HOME)
+        track_unknown = options.get(CONF_TRACK_UNKNOWN, DEFAULT_TRACK_UNKNOWN)
         return self.async_show_form(
             step_id="settings",
             data_schema=vol.Schema(
@@ -212,7 +235,19 @@ class DlinkR32OptionsFlow(OptionsFlow):
                             unit_of_measurement="s",
                             mode=NumberSelectorMode.BOX,
                         )
-                    )
+                    ),
+                    vol.Required(
+                        CONF_CONSIDER_HOME, default=consider_home
+                    ): NumberSelector(
+                        NumberSelectorConfig(
+                            min=0,
+                            max=MAX_CONSIDER_HOME,
+                            step=10,
+                            unit_of_measurement="s",
+                            mode=NumberSelectorMode.BOX,
+                        )
+                    ),
+                    vol.Required(CONF_TRACK_UNKNOWN, default=track_unknown): bool,
                 }
             ),
         )

@@ -143,10 +143,19 @@ def ctr_keystream(key: bytes, iv: bytes, blocks: int) -> bytes:
     )
 
 
+def md5_hex(data: bytes) -> str:
+    """MD5 as the router's body integrity check (not a password hash)."""
+    try:
+        digest = hashlib.md5(data, usedforsecurity=False)
+    except TypeError:  # Python < 3.9
+        digest = hashlib.md5(data)  # noqa: S324
+    return digest.hexdigest().upper()
+
+
 def encrypt_content(private_key: str, body: bytes) -> str:
     """API-CONTENT header: AES-256-CTR(MD5(body)) with PKCS7 padding."""
     iv = os.urandom(16)
-    plain = hashlib.md5(body).hexdigest().upper().encode()  # noqa: S324
+    plain = md5_hex(body).encode()
     pad = 16 - len(plain) % 16
     plain += bytes([pad]) * pad
     stream = ctr_keystream(bytes.fromhex(private_key), iv, len(plain) // 16)
@@ -234,13 +243,21 @@ class Session:
         self.cookie = None  # type: str | None
 
     def post(self, action: str, inner: str) -> str:
-        """Send one request and return the response text."""
+        """Send a signed-in request (with API-CONTENT) and return the text."""
         body = envelope(inner)
-        key = self.private_key or NO_LOGIN_KEY
-        ts = str(int(time.time() * 1000) % 2000000000000)
         content = "null"
         if self.private_key and action not in NO_CONTENT_ACTIONS:
             content = encrypt_content(self.private_key, body)
+        return self._send(action, body, content)
+
+    def post_login(self, inner: str) -> str:
+        """Send a login step; never hashed into API-CONTENT."""
+        return self._send("Login", envelope(inner), "null")
+
+    def _send(self, action: str, body: bytes, content: str) -> str:
+        """Send one request with the given API-CONTENT and return the text."""
+        key = self.private_key or NO_LOGIN_KEY
+        ts = str(int(time.time() * 1000) % 2000000000000)
         headers = {
             "Content-Type": "text/xml; charset=utf-8",
             "API-ACTION": action,
@@ -266,8 +283,7 @@ class Session:
     def login(self, username: str, password: str, log: object) -> bool:
         """Sign in once."""
         user = escape(username)
-        text = self.post(
-            "Login",
+        text = self.post_login(
             call_xml(
                 "Login",
                 "<Action>request</Action><Username>" + user + "</Username>"
@@ -296,8 +312,7 @@ class Session:
         self.private_key = hmac_hex(public_key + secret, challenge)
         self.cookie = cookie
         login_password = hmac_hex(self.private_key, challenge)
-        text = self.post(
-            "Login",
+        text = self.post_login(
             call_xml(
                 "Login",
                 "<Action>login</Action><Username>" + user + "</Username>"
