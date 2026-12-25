@@ -56,6 +56,7 @@ class FakeRouter:
         self.batch = batch
         self.locked = locked
         self.actions: list[str] = []
+        self.bodies: list[str] = []
         self.private_key = hnap.derive_private_key(CHALLENGE, PASSWORD)
 
     def _auth_ok(self, key: str, action: str, headers: dict[str, str]) -> bool:
@@ -69,6 +70,7 @@ class FakeRouter:
         action = headers["API-ACTION"]
         self.actions.append(action)
         body = data.decode()
+        self.bodies.append(body)
         if action == hnap.ACTION_LOGIN:
             if "<Action>request</Action>" in body:
                 assert self._auth_ok(hnap.NO_LOGIN_KEY, action, headers)
@@ -110,6 +112,10 @@ class FakeRouter:
             )
         if action == hnap.ACTION_DEVICE_SETTINGS:
             return FakeResponse(_result(action, "OK", "<ModelName>R32</ModelName>"))
+        if action == hnap.ACTION_PROFILES:
+            return FakeResponse(fixture("profiles.xml"))
+        if action == hnap.ACTION_PAUSE_PROFILE:
+            return FakeResponse(_result(action, "OK"))
         return FakeResponse(_result(action, "ERROR"))
 
 
@@ -125,6 +131,32 @@ def test_login_and_batch_fetch() -> None:
     assert len(data.interfaces) == 4
     assert router.actions == ["Login", "Login", "GetMultipleResults"]
     assert api.content_mismatches == 0
+
+
+def test_device_settings_only_when_due() -> None:
+    router = FakeRouter()
+    api = _api(router)
+    asyncio.run(api.async_fetch_data())
+    assert "<GetDeviceSettings/>" in router.bodies[-1]
+    data = asyncio.run(api.async_fetch_data())
+    assert "<GetDeviceSettings/>" not in router.bodies[-1]
+    assert data.device.model == "R32"  # cached
+    api._device_fetched -= 3601
+    asyncio.run(api.async_fetch_data())
+    assert "<GetDeviceSettings/>" in router.bodies[-1]
+
+
+def test_profiles_and_pause() -> None:
+    router = FakeRouter()
+    api = _api(router)
+    profiles = asyncio.run(api.async_get_profiles())
+    assert [p.name for p in profiles] == ["Test Kids", "Test Guests"]
+    assert profiles[0].blocked is True
+    assert profiles[0].devices == ("02:00:00:00:01:01", "02:00:00:00:02:02")
+    asyncio.run(api.async_set_profile_pause(profiles[0].uuid, True))
+    body = router.bodies[-1]
+    assert "<SetParentalControlv2ProfileInternetPause>" in body
+    assert f"<UUID>{profiles[0].uuid}</UUID><Enabled>true</Enabled>" in body
 
 
 def test_fallback_to_single_calls() -> None:

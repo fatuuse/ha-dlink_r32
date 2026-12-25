@@ -1,0 +1,11 @@
+# Notis när nedladdningen över WAN ligger över 80 Mbit/s i 5 minuter.
+alias: "Router: hög trafik på WAN"
+triggers:
+  - trigger: numeric_state
+    entity_id: sensor.d_link_r32_wan_mottaget_per_sekund
+    above: 80
+    for: "00:05:00"
+actions:
+  - action: notify.notify
+    data:
+      message: "Hög nedladdning: {{ trigger.to_state.state }} Mbit/s."

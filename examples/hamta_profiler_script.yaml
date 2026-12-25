@@ -1,0 +1,13 @@
+# Skript som listar routerns profiler i en notis (namn, blockerad, antal enheter).
+# Kör det från Inställningar → Automationer → Skript.
+alias: "Router: visa profiler"
+sequence:
+  - action: dlink_r32.get_profiles
+    response_variable: result
+  - action: persistent_notification.create
+    data:
+      title: "Profiler i routern"
+      message: >-
+        {% for p in result.profiles %}
+        - {{ p.name }}: {{ 'blockerad' if p.blocked else 'öppen' }}, {{ p.devices }} enheter
+        {% endfor %}

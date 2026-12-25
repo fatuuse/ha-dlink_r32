@@ -1,0 +1,10 @@
+# Dataförbrukning per dag och månad över WAN (nedladdat).
+# Lägg i configuration.yaml. Mätaren klarar att routerns räknare nollställs
+# vid omstart.
+utility_meter:
+  router_nedladdat_dag:
+    source: sensor.d_link_r32_wan_mottaget
+    cycle: daily
+  router_nedladdat_manad:
+    source: sensor.d_link_r32_wan_mottaget
+    cycle: monthly

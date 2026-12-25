@@ -2,6 +2,55 @@
 
 ## [Unreleased]
 
+## [0.0.6] - 2026-12-24
+
+### Added
+- Option "Consider home" (default 180 s): a client still counts as home for that long after it disconnected, so phones that drop Wi-Fi while asleep do not flap between home and away.
+- Option "Add clients without a name" (default on). Off: new clients the router lists without a name get no tracker or sensors; existing entities are kept.
+
+### Changed
+- Client devices are renamed when the name changes in the router (names set in Home Assistant are kept). A client reported without a name keeps its last known name.
+- Release workflow runs when `tag.yml` creates a tag (called directly, since a tag pushed with `GITHUB_TOKEN` starts no workflows) or when a release is published by hand. It attaches `dlink_r32.zip` and sets the release notes from the version's CHANGELOG section; it fails if the section is missing.
+- HACS installs from the release zip (`zip_release` in `hacs.json`).
+- Client entity unique ids include the router id (`{router}_{mac}` and `{router}_{mac}_{key}`), so two routers can track the same client. Existing entities are migrated (config entry version 1.2); entity ids and history are kept.
+- Restoring client entities parses unique ids with a regular expression instead of slicing.
+- Active flows is unknown unless both TCP and UDP counts are present.
+- Login rejection logs a hint to check the Home Assistant clock (the router sends no Date header, so a clock problem looks like a wrong password).
+- mypy strict also covers `api.py`, `coordinator.py`, `summaries.py` and `ids.py`; the quality workflow installs Home Assistant for real types.
+- Rates after a router restart (counter lower than before) use the traffic since the restart instead of unknown; counters are 64-bit, so no wrap handling is added.
+- Router device name is fixed ("D-Link" + model) instead of following the config entry title.
+- `hacs.json`: removed `country: SE` (the router is sold worldwide).
+- `cryptography` dependency documented in README (provided by Home Assistant core); tests and CI require `cryptography>=42`.
+- AES keystream uses CTR mode per block instead of ECB (CodeQL: weak block mode). Output is identical.
+- Login requests use their own send path and never reach the API-CONTENT MD5; MD5 is marked `usedforsecurity=False` (CodeQL: weak hash on sensitive data). Same change in the probe script.
+
+## [0.0.5] - 2026-12-24
+
+### Added
+- Button "Refresh" (under Controls) that fetches clients and statistics now.
+- Service `dlink_r32.pause_profile` (pause/resume internet for a parental control profile, by name or UUID; admin only for users) and `dlink_r32.get_profiles` (response). Pause call is taken from the router's web code and not yet tested on a real router.
+- Option "Verify SSL certificate" for `https://` hosts (off for the router's self-signed certificate).
+- Client devices that are not connected can be removed in Home Assistant.
+- Restart button: only admins (or automations/scripts without a user) may press it; shared permission check with the pause service.
+- Debug log per request (action, HTTP status, bytes, ms) and one summary line per refresh.
+- Anonymized fixture with the real R32 response structure, tests for profiles, pause, device cache and the real structure.
+- `tests_ha`: setup/unload, reauth, retry, new clients, device removal, diagnostics, services, reauth/reconfigure/options flows, locked error.
+- Examples: new device notification (only this integration's trackers), profile pause, presence, offline device, weak signal, high WAN traffic, weekly restart, data usage, dashboard.
+
+### Changed
+- Device trackers provide device info with the client MAC (HA warning, required from 2027.11) and share the device with the client sensors; the tracker takes the device name.
+- `GetDeviceSettings` (~10 kB) is fetched once per hour instead of every refresh.
+- Examples use the entity ids created with Home Assistant in Swedish.
+- Repository URL is github.com/fatuuse/ha-dlink_r32 (manifest, README).
+- Per-client connection and signal strength sensors are disabled by default (the tracker has both as attributes).
+- Trackers are created when a client is first seen connected (as client sensors), not for every client in the router history.
+- CI: `tests_ha` runs on Python 3.13 and 3.14; `actions/checkout@v6` in all workflows.
+
+## [0.0.4] - 2026-12-20
+
+### Changed
+- Version bump only; no functional changes since 0.0.3.
+
 ## [0.0.3] - 2026-12-20
 
 ### Changed

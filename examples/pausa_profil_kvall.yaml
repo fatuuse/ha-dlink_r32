@@ -1,0 +1,23 @@
+# Pausar internet för en profil på skolkvällar och återupptar på morgonen.
+# Profilnamnet ska vara exakt som i routern (Föräldrakontroll). Se
+# hamta_profiler_script.yaml för att lista namnen.
+alias: "Router: pausa profil på kvällen"
+triggers:
+  - trigger: time
+    at: "21:00:00"
+    id: pause
+  - trigger: time
+    at: "07:00:00"
+    id: resume
+conditions:
+  - condition: or
+    conditions:
+      - condition: trigger
+        id: resume
+      - condition: time
+        weekday: [sun, mon, tue, wed, thu]
+actions:
+  - action: dlink_r32.pause_profile
+    data:
+      profile: "Barn"
+      paused: "{{ trigger.id == 'pause' }}"

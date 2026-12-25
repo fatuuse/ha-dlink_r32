@@ -1,20 +1,14 @@
 # Self-assessment, not reviewed by Home Assistant.
 rules:
   # Bronze
-  action-setup:
-    status: exempt
-    comment: No service actions.
+  action-setup: done
   appropriate-polling: done
   brands: done
   common-modules: done
-  config-flow-test-coverage:
-    status: todo
-    comment: tests_ha covers user flow only.
+  config-flow-test-coverage: done
   config-flow: done
   dependency-transparency: done
-  docs-actions:
-    status: exempt
-    comment: No service actions.
+  docs-actions: done
   docs-high-level-description: done
   docs-installation-instructions: done
   docs-removal-instructions: done
@@ -53,6 +47,4 @@ rules:
   icon-translations: done
   reconfiguration-flow: done
   repair-issues: done
-  stale-devices:
-    status: todo
-    comment: Clients are kept until removed manually.
+  stale-devices: done

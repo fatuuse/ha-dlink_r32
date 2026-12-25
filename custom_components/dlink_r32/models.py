@@ -80,6 +80,16 @@ class InterfaceStats:
 
 
 @dataclass(frozen=True, slots=True)
+class ParentalProfile:
+    """A parental control profile."""
+
+    uuid: str
+    name: str
+    blocked: bool
+    devices: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
 class RouterData:
     """Everything fetched in one refresh."""
 

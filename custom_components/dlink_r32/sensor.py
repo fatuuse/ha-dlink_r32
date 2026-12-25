@@ -25,7 +25,7 @@ from homeassistant.helpers.typing import StateType
 
 from .coordinator import DlinkR32ConfigEntry, DlinkR32Coordinator
 from .entity import DlinkR32ClientEntity, DlinkR32Entity, async_add_new_clients
-from .hnap import normalize_mac
+from .ids import parse_client_unique_id
 from .models import (
     ClientConnection,
     InterfaceStats,
@@ -181,6 +181,7 @@ CLIENT_SENSORS: tuple[DlinkR32ClientSensorDescription, ...] = (
         translation_key="signal_strength",
         native_unit_of_measurement=PERCENTAGE,
         state_class=SensorStateClass.MEASUREMENT,
+        entity_registry_enabled_default=False,
         value_fn=lambda client: client.signal,
     ),
     DlinkR32ClientSensorDescription(
@@ -188,6 +189,7 @@ CLIENT_SENSORS: tuple[DlinkR32ClientSensorDescription, ...] = (
         translation_key="connection",
         device_class=SensorDeviceClass.ENUM,
         options=[connection.value for connection in ClientConnection],
+        entity_registry_enabled_default=False,
         value_fn=lambda client: client.connection.value,
     ),
     DlinkR32ClientSensorDescription(
@@ -209,10 +211,11 @@ CLIENT_SENSORS: tuple[DlinkR32ClientSensorDescription, ...] = (
         translation_key="active_flows",
         state_class=SensorStateClass.MEASUREMENT,
         entity_registry_enabled_default=False,
+        # Unknown unless both counters are present (no partial sums).
         value_fn=lambda client: (
             None
-            if client.tcp_flows is None and client.udp_flows is None
-            else (client.tcp_flows or 0) + (client.udp_flows or 0)
+            if client.tcp_flows is None or client.udp_flows is None
+            else client.tcp_flows + client.udp_flows
         ),
     ),
 )
@@ -244,15 +247,18 @@ async def async_setup_entry(
             for description in CLIENT_SENSORS
         )
 
-    known = {
-        reg.unique_id[:17]
+    known = coordinator.sensor_macs
+    router = entry.unique_id or entry.entry_id
+    restored = {
+        parsed[0]
         for reg in er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)
         if reg.domain == Platform.SENSOR
-        and normalize_mac(reg.unique_id[:17])
-        and not reg.unique_id.startswith(entry.unique_id or entry.entry_id)
+        and (parsed := parse_client_unique_id(router, reg.unique_id)) is not None
+        and parsed[1] is not None
     }
-    if known:
-        _create(sorted(known))
+    known.update(restored)
+    if restored:
+        _create(sorted(restored))
     async_add_new_clients(coordinator, entry, _create, known, only_connected=True)
 
 

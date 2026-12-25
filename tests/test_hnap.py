@@ -156,6 +156,26 @@ def test_legacy_client_info() -> None:
     assert data.interfaces == {}
 
 
+def test_missing_device_uses_cached() -> None:
+    xml = (
+        "<E><GetClientInfov2Response><GetClientInfov2Result>OK"
+        "</GetClientInfov2Result></GetClientInfov2Response></E>"
+    )
+    cached = hnap.parse_device_settings(
+        hnap.parse_xml(
+            "<E><GetDeviceSettingsResponse><ModelName>R32</ModelName>"
+            "</GetDeviceSettingsResponse></E>"
+        )
+    )
+    assert hnap.parse_router_data(hnap.parse_xml(xml), UTC, cached).device is cached
+    _raises(hnap.HnapParseError, hnap.parse_router_data, hnap.parse_xml(xml), UTC)
+
+
+def test_pause_call_escapes_uuid() -> None:
+    call = hnap.pause_profile_call("a<b", False)
+    assert call.body == "<UUID>a&lt;b</UUID><Enabled>false</Enabled>"
+
+
 def test_missing_client_list_raises() -> None:
     xml = "<E><GetDeviceSettingsResponse/></E>"
     _raises(hnap.HnapParseError, hnap.parse_router_data, hnap.parse_xml(xml), UTC)
