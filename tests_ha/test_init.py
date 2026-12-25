@@ -181,7 +181,7 @@ async def test_migrate_unique_ids(hass: HomeAssistant, mock_api: MagicMock) -> N
         "sensor", DOMAIN, f"{ROUTER_MAC}_connected_clients", config_entry=entry
     )
     await setup_integration(hass, entry)
-    assert entry.minor_version == 2
+    assert entry.minor_version == 3
     assert registry.async_get(old_tracker.entity_id).unique_id == f"{ROUTER_MAC}_{mac}"
     assert (
         registry.async_get(old_sensor.entity_id).unique_id
@@ -282,7 +282,7 @@ async def test_unnamed_client_skipped_when_track_unknown_off(
         data=ENTRY_DATA,
         options={"track_unknown": False},
         version=1,
-        minor_version=2,
+        minor_version=3,
     )
     entry.add_to_hass(hass)
     await setup_integration(hass, entry)
@@ -308,3 +308,36 @@ async def test_unnamed_client_skipped_when_track_unknown_off(
         )
         is None
     )
+
+
+async def test_migrate_duplicate_trackers(
+    hass: HomeAssistant, mock_api: MagicMock
+) -> None:
+    """1.2 entries: bare-MAC tracker duplicates from 0.0.6 are removed."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="D-Link R32",
+        unique_id=ROUTER_MAC,
+        data=ENTRY_DATA,
+        version=1,
+        minor_version=2,
+    )
+    entry.add_to_hass(hass)
+    registry = er.async_get(hass)
+    twin, single = "02:00:00:00:00:01", "02:00:00:00:00:02"
+    migrated = registry.async_get_or_create(
+        "device_tracker", DOMAIN, f"{ROUTER_MAC}_{twin}", config_entry=entry
+    )
+    duplicate = registry.async_get_or_create(
+        "device_tracker", DOMAIN, twin, config_entry=entry
+    )
+    bare = registry.async_get_or_create(
+        "device_tracker", DOMAIN, single, config_entry=entry
+    )
+    await setup_integration(hass, entry)
+    assert entry.minor_version == 3
+    assert registry.async_get(duplicate.entity_id) is None
+    assert registry.async_get(migrated.entity_id).unique_id == f"{ROUTER_MAC}_{twin}"
+    assert registry.async_get(bare.entity_id).unique_id == f"{ROUTER_MAC}_{single}"
+    # The trackers now use the prefixed ids, so no new duplicates appear.
+    assert registry.async_get_entity_id("device_tracker", DOMAIN, twin) is None

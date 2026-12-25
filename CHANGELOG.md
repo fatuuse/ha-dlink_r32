@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Fixed
+- Device trackers ignored the prefixed unique id (ScannerEntity uses the bare MAC by default), so 0.0.6 created a second tracker next to each migrated one. Trackers now report the prefixed id; config entry version 1.3 removes the duplicates, and the original trackers (with their entity ids and history) take over.
+
 ## [0.0.6] - 2026-12-24
 
 ### Added

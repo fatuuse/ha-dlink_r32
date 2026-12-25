@@ -108,6 +108,14 @@ class DlinkR32ClientTracker(CoordinatorEntity[DlinkR32Coordinator], ScannerEntit
         super()._handle_coordinator_update()
 
     @property
+    def unique_id(self) -> str | None:
+        """Return the prefixed unique id.
+
+        ScannerEntity otherwise uses the bare MAC, which ignores _attr_unique_id.
+        """
+        return self._attr_unique_id
+
+    @property
     def is_connected(self) -> bool:
         """Return whether the client is connected."""
         return self._connected

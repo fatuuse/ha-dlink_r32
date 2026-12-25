@@ -77,7 +77,7 @@ def mock_entry(hass: HomeAssistant) -> MockConfigEntry:
         unique_id=ROUTER_MAC,
         data=ENTRY_DATA,
         version=1,
-        minor_version=2,
+        minor_version=3,
     )
     entry.add_to_hass(hass)
     return entry
