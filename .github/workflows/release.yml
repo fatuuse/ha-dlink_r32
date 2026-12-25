@@ -1,21 +1,115 @@
 name: Release
 
 on:
-  push:
-    tags: ["v*"]
+  release:
+    types: [published]
+  workflow_call:
+    inputs:
+      tag:
+        description: Tag to build the release for
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing tag to build the release for (e.g. v0.0.7)
+        required: true
+        type: string
 
 permissions:
   contents: write
 
 jobs:
   release:
+    name: Build and upload release zip
     runs-on: ubuntu-latest
+    env:
+      # inputs.tag is set when called from tag.yml; the release event sets it otherwise.
+      RELEASE_TAG: ${{ inputs.tag || github.event.release.tag_name }}
     steps:
-      - uses: actions/checkout@v4
-      - name: Check manifest version matches tag
-        run: |
-          VERSION=$(python3 -c "import json;print(json.load(open('custom_components/dlink_r32/manifest.json'))['version'])")
-          test "v$VERSION" = "${GITHUB_REF_NAME}"
-      - uses: softprops/action-gh-release@v2
+      - name: Checkout code
+        uses: actions/checkout@v6
         with:
-          generate_release_notes: true
+          ref: ${{ env.RELEASE_TAG }}
+
+      - name: Detect component from folder structure
+        id: component_info
+        run: |
+          python3 - <<'PY'
+          import glob
+          import os
+          import sys
+
+          dirs = sorted(p for p in glob.glob("custom_components/*") if os.path.isdir(p))
+          if len(dirs) != 1:
+              sys.exit(f"Expected exactly 1 component folder under custom_components/, found: {dirs}")
+          comp_dir = dirs[0]
+          comp_name = os.path.basename(comp_dir)
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"comp_dir={comp_dir}\n")
+              out.write(f"manifest_path={comp_dir}/manifest.json\n")
+              out.write(f"zip_name={comp_name}.zip\n")
+          PY
+
+      - name: Verify manifest version matches release tag
+        id: version
+        env:
+          MANIFEST_PATH: ${{ steps.component_info.outputs.manifest_path }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import sys
+
+          manifest_path = os.environ["MANIFEST_PATH"]
+          release_tag = os.environ["RELEASE_TAG"]
+          tag = release_tag.removeprefix("v")
+          with open(manifest_path, encoding="utf-8") as f:
+              version = str(json.load(f).get("version", "")).removeprefix("v")
+          print(f"Release tag: {release_tag}, manifest version: {version}")
+          if version != tag:
+              sys.exit(f"Mismatch: manifest has {version}, release tag is {release_tag}")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"version={version}\n")
+          PY
+
+      - name: Release notes from CHANGELOG
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          python3 - > "$RUNNER_TEMP/release_notes.md" <<'PY'
+          import os
+          import re
+          import sys
+
+          version = os.environ["VERSION"]
+          text = open("CHANGELOG.md", encoding="utf-8").read()
+          match = re.search(
+              rf"^## \[{re.escape(version)}\][^\n]*\n(.*?)(?=^## \[|\Z)",
+              text,
+              re.S | re.M,
+          )
+          if not match or not match.group(1).strip():
+              sys.exit(f"CHANGELOG.md has no section for {version}")
+          print(match.group(1).strip())
+          PY
+          cat "$RUNNER_TEMP/release_notes.md"
+
+      - name: Create zip file
+        env:
+          COMPONENT_DIR: ${{ steps.component_info.outputs.comp_dir }}
+          ZIP_NAME: ${{ steps.component_info.outputs.zip_name }}
+        run: |
+          # Files at the zip root: the format HACS expects for zip_release.
+          cd "$COMPONENT_DIR"
+          zip -r "$RUNNER_TEMP/$ZIP_NAME" . -x "__pycache__/*" "*/__pycache__/*" "*.pyc"
+          unzip -l "$RUNNER_TEMP/$ZIP_NAME"
+
+      - name: Upload zip and notes to release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.RELEASE_TAG }}
+          name: ${{ env.RELEASE_TAG }}
+          body_path: ${{ runner.temp }}/release_notes.md
+          files: ${{ runner.temp }}/${{ steps.component_info.outputs.zip_name }}
+          fail_on_unmatched_files: true
