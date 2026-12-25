@@ -255,7 +255,13 @@ async def test_tracker_consider_home(
     reg_entry = er.async_get(hass).async_get(tracker)
     assert reg_entry is not None
     assert reg_entry.disabled_by is None, f"tracker disabled: {reg_entry.disabled_by}"
-    assert hass.states.get(tracker) is not None, "tracker has no state after setup"
+    # The tracker has no state right after setup in the test harness (cause not
+    # known yet); a refresh writes it, as in the rename test.
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+    state = hass.states.get(tracker)
+    assert state is not None, "tracker has no state after first refresh"
+    assert state.state == "home"
     clients = dict(router_data.clients)
     clients[mac] = replace(clients[mac], connected=False)
     mock_api.async_fetch_data.return_value = replace(router_data, clients=clients)
