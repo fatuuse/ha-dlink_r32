@@ -11,7 +11,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .coordinator import DlinkR32ConfigEntry, DlinkR32Coordinator
-from .ids import client_unique_id, parse_client_unique_id
+from .ids import parse_legacy_client_unique_id
 
 PARALLEL_UPDATES = 0
 
@@ -29,12 +29,12 @@ async def async_setup_entry(
     coordinator = entry.runtime_data
     tracked = coordinator.tracked_macs
     registry = er.async_get(hass)
-    router = entry.unique_id or entry.entry_id
     restored = [
         DlinkR32ClientTracker(coordinator, parsed[0], reg.original_name)
         for reg in er.async_entries_for_config_entry(registry, entry.entry_id)
         if reg.domain == Platform.DEVICE_TRACKER
-        and (parsed := parse_client_unique_id(router, reg.unique_id)) is not None
+        and (parsed := parse_legacy_client_unique_id(reg.unique_id)) is not None
+        and parsed[1] is None
     ]
     tracked.update(entity.mac for entity in restored)
     if restored:
@@ -74,8 +74,8 @@ class DlinkR32ClientTracker(CoordinatorEntity[DlinkR32Coordinator], ScannerEntit
         """Initialize the tracker."""
         super().__init__(coordinator)
         self.mac = mac
-        entry = coordinator.config_entry
-        self._attr_unique_id = client_unique_id(entry.unique_id or entry.entry_id, mac)
+        # ScannerEntity uses the MAC as unique id; Home Assistant's tracker
+        # handling relies on that, so trackers keep it (sensors are prefixed).
         client = coordinator.data.clients.get(mac)
         known = coordinator.client_names.get(mac)
         device_name = (client.name if client else None) or known or name or mac
@@ -109,14 +109,6 @@ class DlinkR32ClientTracker(CoordinatorEntity[DlinkR32Coordinator], ScannerEntit
     def _handle_coordinator_update(self) -> None:
         self._update_from_data()
         super()._handle_coordinator_update()
-
-    @property
-    def unique_id(self) -> str | None:
-        """Return the prefixed unique id.
-
-        ScannerEntity otherwise uses the bare MAC, which ignores _attr_unique_id.
-        """
-        return self._attr_unique_id
 
     @property
     def is_connected(self) -> bool:

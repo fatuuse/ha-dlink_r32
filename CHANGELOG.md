@@ -3,6 +3,11 @@
 ## [Unreleased]
 
 ### Fixed
+- Device trackers use the MAC address as unique id again, as Home Assistant's ScannerEntity expects. With the router prefix (0.0.6–0.0.7) trackers could end up without device and without state. Config entry version 1.4 moves tracker ids back; entity ids and history are kept. Client sensors keep the prefixed ids.
+
+## [0.0.7] - 2026-12-25
+
+### Fixed
 - Device trackers are enabled by default again: newer Home Assistant versions disable ScannerEntity by default, but trackers are only created for clients seen connected.
 - Device trackers ignored the prefixed unique id (ScannerEntity uses the bare MAC by default), so 0.0.6 created a second tracker next to each migrated one. Trackers now report the prefixed id; config entry version 1.3 removes the duplicates, and the original trackers (with their entity ids and history) take over.
 

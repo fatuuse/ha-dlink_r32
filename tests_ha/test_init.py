@@ -50,7 +50,7 @@ async def test_setup_and_unload(
     assert hass.states.get(internet).state == "on"
     # Trackers share the client device (MAC in connections).
     tracker = er.async_get(hass).async_get_entity_id(
-        "device_tracker", DOMAIN, f"{ROUTER_MAC}_02:00:00:00:00:01"
+        "device_tracker", DOMAIN, "02:00:00:00:00:01"
     )
     assert tracker is not None
     tracker_entry = er.async_get(hass).async_get(tracker)
@@ -181,8 +181,9 @@ async def test_migrate_unique_ids(hass: HomeAssistant, mock_api: MagicMock) -> N
         "sensor", DOMAIN, f"{ROUTER_MAC}_connected_clients", config_entry=entry
     )
     await setup_integration(hass, entry)
-    assert entry.minor_version == 3
-    assert registry.async_get(old_tracker.entity_id).unique_id == f"{ROUTER_MAC}_{mac}"
+    assert entry.minor_version == 4
+    # Trackers end with the bare MAC (1.4); sensors keep the prefix.
+    assert registry.async_get(old_tracker.entity_id).unique_id == mac
     assert (
         registry.async_get(old_sensor.entity_id).unique_id
         == f"{ROUTER_MAC}_{mac}_signal_strength"
@@ -229,9 +230,7 @@ async def test_device_renamed_when_router_name_changes(
     await mock_entry.runtime_data.async_refresh()
     await hass.async_block_till_done()
     assert device(renamed).name == "Test Renamed"
-    tracker = er.async_get(hass).async_get_entity_id(
-        "device_tracker", DOMAIN, f"{ROUTER_MAC}_{renamed}"
-    )
+    tracker = er.async_get(hass).async_get_entity_id("device_tracker", DOMAIN, renamed)
     assert tracker is not None
     state = hass.states.get(tracker)
     assert state is not None
@@ -248,19 +247,13 @@ async def test_tracker_consider_home(
     await setup_integration(hass, mock_entry)
     coordinator = mock_entry.runtime_data
     mac = next(m for m, c in router_data.clients.items() if c.connected)
-    tracker = er.async_get(hass).async_get_entity_id(
-        "device_tracker", DOMAIN, f"{ROUTER_MAC}_{mac}"
-    )
-    assert tracker is not None, "tracker not registered with prefixed id"
+    tracker = er.async_get(hass).async_get_entity_id("device_tracker", DOMAIN, mac)
+    assert tracker is not None, "tracker not registered"
     reg_entry = er.async_get(hass).async_get(tracker)
     assert reg_entry is not None
     assert reg_entry.disabled_by is None, f"tracker disabled: {reg_entry.disabled_by}"
-    # The tracker has no state right after setup in the test harness (cause not
-    # known yet); a refresh writes it, as in the rename test.
-    await coordinator.async_refresh()
-    await hass.async_block_till_done()
     state = hass.states.get(tracker)
-    assert state is not None, "tracker has no state after first refresh"
+    assert state is not None, "tracker has no state after setup"
     assert state.state == "home"
     clients = dict(router_data.clients)
     clients[mac] = replace(clients[mac], connected=False)
@@ -292,7 +285,7 @@ async def test_unnamed_client_skipped_when_track_unknown_off(
         data=ENTRY_DATA,
         options={"track_unknown": False},
         version=1,
-        minor_version=3,
+        minor_version=4,
     )
     entry.add_to_hass(hass)
     await setup_integration(hass, entry)
@@ -323,7 +316,7 @@ async def test_unnamed_client_skipped_when_track_unknown_off(
 async def test_migrate_duplicate_trackers(
     hass: HomeAssistant, mock_api: MagicMock
 ) -> None:
-    """1.2 entries: bare-MAC tracker duplicates from 0.0.6 are removed."""
+    """1.2 entries (0.0.6): duplicate removed, original tracker gets bare MAC."""
     entry = MockConfigEntry(
         domain=DOMAIN,
         title="D-Link R32",
@@ -341,13 +334,31 @@ async def test_migrate_duplicate_trackers(
     duplicate = registry.async_get_or_create(
         "device_tracker", DOMAIN, twin, config_entry=entry
     )
-    bare = registry.async_get_or_create(
-        "device_tracker", DOMAIN, single, config_entry=entry
+    prefixed = registry.async_get_or_create(
+        "device_tracker", DOMAIN, f"{ROUTER_MAC}_{single}", config_entry=entry
     )
     await setup_integration(hass, entry)
-    assert entry.minor_version == 3
+    assert entry.minor_version == 4
     assert registry.async_get(duplicate.entity_id) is None
-    assert registry.async_get(migrated.entity_id).unique_id == f"{ROUTER_MAC}_{twin}"
-    assert registry.async_get(bare.entity_id).unique_id == f"{ROUTER_MAC}_{single}"
-    # The trackers now use the prefixed ids, so no new duplicates appear.
-    assert registry.async_get_entity_id("device_tracker", DOMAIN, twin) is None
+    assert registry.async_get(migrated.entity_id).unique_id == twin
+    assert registry.async_get(prefixed.entity_id).unique_id == single
+    assert (
+        registry.async_get_entity_id("device_tracker", DOMAIN, f"{ROUTER_MAC}_{twin}")
+        is None
+    )
+
+
+async def test_tracker_has_device_and_state(
+    hass: HomeAssistant, mock_entry: MockConfigEntry, mock_api: MagicMock
+) -> None:
+    """Trackers are linked to the client device and have a state at once."""
+    await setup_integration(hass, mock_entry)
+    registry = er.async_get(hass)
+    tracker = registry.async_get_entity_id(
+        "device_tracker", DOMAIN, "02:00:00:00:00:01"
+    )
+    assert tracker is not None
+    entry = registry.async_get(tracker)
+    assert entry is not None
+    assert entry.device_id is not None
+    assert hass.states.get(tracker) is not None
