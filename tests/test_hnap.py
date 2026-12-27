@@ -161,13 +161,11 @@ def test_missing_device_uses_cached() -> None:
         "<E><GetClientInfov2Response><GetClientInfov2Result>OK"
         "</GetClientInfov2Result></GetClientInfov2Response></E>"
     )
-    cached = hnap.parse_device_settings(
-        hnap.parse_xml(
-            "<E><GetDeviceSettingsResponse><ModelName>R32</ModelName>"
-            "</GetDeviceSettingsResponse></E>"
-        )
-    )
-    assert hnap.parse_router_data(hnap.parse_xml(xml), UTC, cached).device is cached
+    previous = hnap.parse_router_data(hnap.parse_xml(fixture("multiple.xml")), UTC)
+    data = hnap.parse_router_data(hnap.parse_xml(xml), UTC, previous)
+    assert data.device is previous.device
+    # Uptime group not fetched: WAN address carried over.
+    assert data.wan.ip == previous.wan.ip
     _raises(hnap.HnapParseError, hnap.parse_router_data, hnap.parse_xml(xml), UTC)
 
 
@@ -243,3 +241,66 @@ if __name__ == "__main__":
         if name.startswith("test_") and callable(func):
             func()
             print(f"ok {name}")
+
+
+def test_normalize_host_accepts_local_addresses() -> None:
+    assert hnap.normalize_host("192.168.0.1") == "http://192.168.0.1"
+    assert hnap.normalize_host(" HTTPS://10.0.0.1:8443/ ") == "https://10.0.0.1:8443"
+    assert hnap.normalize_host("router.local") == "http://router.local"
+    assert hnap.normalize_host("http://[fe80::1]") == "http://[fe80::1]"
+    assert hnap.normalize_host("127.0.0.1") == "http://127.0.0.1"
+    assert hnap.normalize_host("router.local:8080") == "http://router.local:8080"
+
+
+def test_normalize_host_rejects() -> None:
+    cases = {
+        "": "invalid_host",
+        "192.168.0.1 x": "invalid_host",
+        "ftp://192.168.0.1": "unsupported_scheme",
+        "javascript:alert(1)": "unsupported_scheme",
+        "http://user:pw@192.168.0.1": "invalid_host",
+        "http://192.168.0.1/admin": "invalid_host",
+        "http://192.168.0.1/?a=b": "invalid_host",
+        "http://192.168.0.1:99999": "invalid_host",
+        "bad_name!": "invalid_host",
+        "8.8.8.8": "not_local_address",
+        "http://224.0.0.1": "not_local_address",
+        "0.0.0.0": "not_local_address",  # noqa: S104
+    }
+    for value, reason in cases.items():
+        try:
+            hnap.normalize_host(value)
+        except hnap.HnapInvalidHostError as err:
+            assert err.reason == reason, (value, err.reason)
+            continue
+        raise AssertionError(f"accepted {value!r}")
+
+
+def test_check_api_body() -> None:
+    hnap.check_api_body('<?xml version="1.0"?><x/>')
+    for text in ("", "   ", "<!DOCTYPE html><html></html>", "<HTML>", "plain text"):
+        try:
+            hnap.check_api_body(text)
+        except hnap.HnapParseError:
+            continue
+        raise AssertionError(f"accepted {text!r}")
+
+
+def test_parse_soap_actions() -> None:
+    xml = (
+        "<E><GetDeviceSettingsResponse><GetDeviceSettingsResult>OK"
+        "</GetDeviceSettingsResult><ModelName>R32</ModelName><SOAPActions>"
+        "<string>http://purenetworks.com/HNAP1/GetClientInfov2</string>"
+        "<string>Reboot</string><string> </string>"
+        "</SOAPActions></GetDeviceSettingsResponse></E>"
+    )
+    device = hnap.parse_device_settings(hnap.parse_xml(xml))
+    assert device.actions == frozenset({"GetClientInfov2", "Reboot"})
+
+
+def test_poll_groups_cover_poll_calls() -> None:
+    grouped = [call for calls in hnap.POLL_GROUPS.values() for call in calls]
+    assert sorted(grouped, key=repr) == sorted(hnap.POLL_CALLS, key=repr)
+    assert hnap.POLL_GROUP_INTERVALS[hnap.PollGroup.FAST] == 0
+    assert hnap.POLL_GROUP_INTERVALS[hnap.PollGroup.UPTIME] == 300
+    assert hnap.POLL_GROUP_INTERVALS[hnap.PollGroup.DEVICE] == 72 * 3600

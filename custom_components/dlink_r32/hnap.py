@@ -19,9 +19,11 @@ import os
 import re
 import time
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, tzinfo
+from enum import StrEnum
 from typing import Final
+from urllib.parse import urlsplit
 from xml.etree import ElementTree as ET
 from xml.sax.saxutils import escape
 
@@ -94,18 +96,41 @@ class Call:
 
 DEVICE_CALL: Final = Call(ACTION_DEVICE_SETTINGS)
 
+
 # Polled every refresh. GetDeviceSettings (large: lists every action) is added
 # only when the cached device info is old, see DlinkR32Api.
-BASE_POLL_CALLS: Final = (
-    Call(ACTION_CLIENT_INFO),
-    Call(ACTION_WAN_STATUS),
-    Call(ACTION_WAN_SETTINGS, f"<WANID>{WAN_ID}</WANID>"),
-    Call(ACTION_INTERNET_UPTIME),
-    *(
-        Call(ACTION_INTERFACE_STATS, f"<Interface>{name}</Interface>")
-        for name in INTERFACE_NAMES
+class PollGroup(StrEnum):
+    """Calls fetched together, each group at its own pace."""
+
+    FAST = "fast"  # WAN status, clients, traffic: every refresh
+    UPTIME = "uptime"  # internet uptime and WAN address
+    DEVICE = "device"  # model, firmware, supported actions
+
+
+POLL_GROUPS: Final[dict[PollGroup, tuple[Call, ...]]] = {
+    PollGroup.FAST: (
+        Call(ACTION_CLIENT_INFO),
+        Call(ACTION_WAN_STATUS),
+        *(
+            Call(ACTION_INTERFACE_STATS, f"<Interface>{name}</Interface>")
+            for name in INTERFACE_NAMES
+        ),
     ),
-)
+    PollGroup.UPTIME: (
+        Call(ACTION_WAN_SETTINGS, f"<WANID>{WAN_ID}</WANID>"),
+        Call(ACTION_INTERNET_UPTIME),
+    ),
+    PollGroup.DEVICE: (DEVICE_CALL,),
+}
+# Seconds between fetches of a group; 0 = every refresh. The device group is
+# also fetched at start-up and after a reconnect (the router may have been
+# updated and restarted).
+POLL_GROUP_INTERVALS: Final[dict[PollGroup, int]] = {
+    PollGroup.FAST: 0,
+    PollGroup.UPTIME: 5 * 60,
+    PollGroup.DEVICE: 72 * 3600,
+}
+BASE_POLL_CALLS: Final = (*POLL_GROUPS[PollGroup.FAST], *POLL_GROUPS[PollGroup.UPTIME])
 POLL_CALLS: Final = (DEVICE_CALL, *BASE_POLL_CALLS)
 REQUIRED_ACTIONS: Final = frozenset({ACTION_DEVICE_SETTINGS, ACTION_CLIENT_INFO})
 
@@ -136,7 +161,11 @@ _KEEP_TAGS: Final = frozenset({"ModelName", "VendorName", "ModelDescription"})
 _MAC_RE: Final = re.compile(r"\b(?:[0-9A-Fa-f]{2}[:-]){5}([0-9A-Fa-f]{2})\b")
 _IPV4_RE: Final = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
 _IPV6_RE: Final = re.compile(r"(?<![\w:.])[0-9A-Fa-f]{0,4}(?::[0-9A-Fa-f]{0,4}){2,7}")
-_SCHEME_RE: Final = re.compile(r"^https?://", re.IGNORECASE)
+ALLOWED_SCHEMES: Final = ("http", "https")
+_HOST_LABEL_RE: Final = re.compile(r"^(?!-)[a-z0-9-]{1,63}(?<!-)$")
+_SCHEME_ONLY_RE: Final = re.compile(r"^([a-z][a-z0-9+.-]*):([^/]*)", re.IGNORECASE)
+# Largest API answer accepted; a full batch from the R32 is about 35 kB.
+MAX_RESPONSE_BYTES: Final = 1_048_576
 
 
 class HnapError(Exception):
@@ -147,16 +176,62 @@ class HnapConnectionError(HnapError):
     """The router could not be reached."""
 
 
+class HnapTimeoutError(HnapConnectionError):
+    """The router did not answer in time."""
+
+
+class HnapRouterBusyError(HnapConnectionError):
+    """The router answered 429 or 503 (busy or still starting)."""
+
+
 class HnapAuthError(HnapError):
     """The router rejected the credentials or session."""
+
+
+class HnapLoginRejectedError(HnapAuthError):
+    """Sign-in was rejected: wrong credentials (or a wrong clock)."""
+
+
+class HnapSessionError(HnapAuthError):
+    """The session is no longer accepted (router restart, expired session)."""
 
 
 class HnapLockedError(HnapError):
     """The router temporarily blocks sign-in after failed attempts."""
 
 
+class HnapInvalidHostError(HnapError):
+    """The host is not an accepted router address; ``reason`` is a translation key."""
+
+    def __init__(self, reason: str) -> None:
+        """Store the reason."""
+        super().__init__(reason)
+        self.reason = reason
+
+
+class HnapRedirectError(HnapConnectionError):
+    """The router answered with a redirect, e.g. from http:// to https://."""
+
+    def __init__(self, to_https: bool) -> None:
+        """Store whether the redirect points to https."""
+        super().__init__("redirect to https" if to_https else "redirect")
+        self.to_https = to_https
+
+
 class HnapParseError(HnapError):
     """The response could not be understood."""
+
+
+class HnapUnsupportedError(HnapParseError):
+    """No API at the address (HTTP 404/405/501): not a supported router."""
+
+
+class HnapResponseTooLargeError(HnapParseError):
+    """The response is larger than MAX_RESPONSE_BYTES."""
+
+
+class HnapUnexpectedPageError(HnapParseError):
+    """A web page instead of an API answer, e.g. the sign-in page."""
 
 
 class HnapActionError(HnapError):
@@ -182,12 +257,89 @@ class LoginChallenge:
 # --- request building -------------------------------------------------------
 
 
+def normalize_host(value: str) -> str:
+    """Return ``scheme://host[:port]`` for a router address, or raise.
+
+    Accepts an IP address or host name, optionally with http:// or https://
+    and a port. Other schemes, user info, paths, queries and public IP
+    addresses are rejected: the router is a device on the local network.
+    """
+    text = value.strip()
+    if not text or any(char.isspace() for char in text):
+        raise HnapInvalidHostError("invalid_host")
+    if "://" not in text:
+        # "javascript:x" is a scheme; "router.local:8080" is a host and port.
+        if (match := _SCHEME_ONLY_RE.match(text)) and not match.group(2).isdigit():
+            raise HnapInvalidHostError("unsupported_scheme")
+        text = f"http://{text}"
+    try:
+        parts = urlsplit(text)
+        port = parts.port
+    except ValueError as err:
+        raise HnapInvalidHostError("invalid_host") from err
+    if parts.scheme.lower() not in ALLOWED_SCHEMES:
+        raise HnapInvalidHostError("unsupported_scheme")
+    if (
+        parts.username is not None
+        or parts.password is not None
+        or parts.query
+        or parts.fragment
+        or parts.path not in ("", "/")
+        or not parts.hostname
+    ):
+        raise HnapInvalidHostError("invalid_host")
+    host = parts.hostname
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        labels = host.rstrip(".").split(".")
+        if len(host) > 253 or not all(_HOST_LABEL_RE.match(label) for label in labels):
+            raise HnapInvalidHostError("invalid_host") from None
+        netloc = host
+    else:
+        if (
+            address.is_multicast
+            or address.is_unspecified
+            or not (address.is_private or address.is_link_local or address.is_loopback)
+        ):
+            raise HnapInvalidHostError("not_local_address")
+        netloc = f"[{host}]" if address.version == 6 else host
+    if port is not None:
+        netloc = f"{netloc}:{port}"
+    return f"{parts.scheme.lower()}://{netloc}"
+
+
+def check_http_status(status: int, location: str, url: str) -> None:
+    """Raise the matching error for an HTTP status the API should not return."""
+    if 300 <= status < 400:
+        raise HnapRedirectError(
+            location.lower().startswith("https://") and url.startswith("http://")
+        )
+    if status in (401, 403):
+        raise HnapSessionError(f"HTTP {status}")
+    if status in (404, 405, 501):
+        # No DHMAPI endpoint: not an R32 (or a different firmware family).
+        raise HnapUnsupportedError(f"HTTP {status}: API endpoint not found")
+    if status in (429, 503):
+        raise HnapRouterBusyError(f"HTTP {status}")
+    if status >= 400 or status < 200:
+        raise HnapConnectionError(f"HTTP {status}")
+
+
+def check_api_body(text: str) -> None:
+    """Raise if a 2xx answer is not an XML API response (e.g. a web page)."""
+    start = text.lstrip()[:256].lower()
+    if not start:
+        raise HnapUnexpectedPageError("Empty response")
+    if start.startswith(("<!doctype html", "<html")):
+        raise HnapUnexpectedPageError("Web page instead of an API response")
+    if not start.startswith("<"):
+        raise HnapParseError("Response is not XML")
+
+
 def build_url(host: str) -> str:
-    """Return the API endpoint for a host or URL."""
-    base = host.strip().rstrip("/")
-    if not _SCHEME_RE.match(base):
-        base = f"http://{base}"
-    return f"{base}/{ENDPOINT}"
+    """Return the API endpoint for a host or URL (validated)."""
+    return f"{normalize_host(host)}/{ENDPOINT}"
 
 
 def hmac_sha256_hex(key: str, message: str) -> str:
@@ -523,6 +675,19 @@ def parse_device_settings(root: ET.Element) -> DeviceSettings:
         name=_text(response, "DeviceName"),
         mac=mac,
         api_version=_text(response, "Version"),
+        actions=parse_soap_actions(response),
+    )
+
+
+def parse_soap_actions(response: ET.Element) -> frozenset[str]:
+    """Bare action names from SOAPActions (entries may be full URIs)."""
+    container = _find(response, "SOAPActions")
+    if container is None:
+        return frozenset()
+    return frozenset(
+        text.rsplit("/", 1)[-1]
+        for item in container
+        if (text := (item.text or "").strip().strip('"'))
     )
 
 
@@ -601,22 +766,35 @@ def parse_profiles(root: ET.Element) -> list[ParentalProfile]:
 
 
 def parse_router_data(
-    root: ET.Element, tz: tzinfo, device: DeviceSettings | None = None
+    root: ET.Element, tz: tzinfo, previous: RouterData | None = None
 ) -> RouterData:
-    """Parse a full refresh (batched or merged single responses).
+    """Parse a refresh (batched or merged single responses).
 
-    ``device`` is used when the refresh did not include GetDeviceSettings.
+    Groups not fetched this time (device, uptime) are taken from ``previous``.
     """
     clients = parse_clients(root, tz)
     online = [client for client in clients.values() if client.connected]
     if _find(root, f"{ACTION_DEVICE_SETTINGS}Response") is not None:
         device = parse_device_settings(root)
-    elif device is None:
+    elif previous is not None:
+        device = previous.device
+    else:
         raise HnapParseError(f"Missing {ACTION_DEVICE_SETTINGS}Response")
+    wan = parse_wan(root)
+    if (
+        previous is not None
+        and _find(root, f"{ACTION_INTERNET_UPTIME}Response") is None
+    ):
+        # Uptime not fetched this time: keep the address and connected-since.
+        wan = replace(
+            wan,
+            ip=previous.wan.ip,
+            connected_since=previous.wan.connected_since if wan.connected else None,
+        )
     return RouterData(
         device=device,
         clients=clients,
-        wan=parse_wan(root),
+        wan=wan,
         connected_clients=len(online),
         wifi_2_4_clients=sum(c.connection is ClientConnection.WIFI_2_4 for c in online),
         wifi_5_clients=sum(c.connection is ClientConnection.WIFI_5 for c in online),

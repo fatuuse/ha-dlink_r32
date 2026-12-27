@@ -68,14 +68,17 @@ def enrich(
     elapsed: float,
 ) -> RouterData:
     """Add rates and a stable connected-since time."""
-    wan = replace(
-        data.wan,
-        connected_since=connected_since(
-            data.wan.uptime,
-            now,
-            previous.wan.connected_since if previous else None,
-        ),
-    )
+    if data.wan.uptime is None:
+        wan = data.wan  # not fetched this time, or WAN down: already decided
+    else:
+        wan = replace(
+            data.wan,
+            connected_since=connected_since(
+                data.wan.uptime,
+                now,
+                previous.wan.connected_since if previous else None,
+            ),
+        )
     interfaces = compute_rates(
         data.interfaces, previous.interfaces if previous else None, elapsed
     )

@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import logging
 import time
-from datetime import datetime, timedelta
+from datetime import timedelta
 from pathlib import Path
-from typing import Self
+from typing import Final, Self
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import (
@@ -25,6 +25,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 from homeassistant.util import dt as dt_util
 
 from .api import DlinkR32Api
+from .clients import ClientTracker
 from .const import (
     CONF_CONSIDER_HOME,
     CONF_SCAN_INTERVAL,
@@ -41,18 +42,45 @@ from .const import (
 from .hnap import (
     DEBUG_CALLS,
     HnapActionError,
-    HnapAuthError,
     HnapError,
     HnapLockedError,
+    HnapLoginRejectedError,
     HnapParseError,
+    HnapRouterBusyError,
+    HnapSessionError,
+    HnapTimeoutError,
     redact_text,
 )
 from .models import ParentalProfile, RouterClient, RouterData
-from .summaries import enrich, is_home, merge_client_names, update_last_active
+from .summaries import enrich
 
 _LOGGER = logging.getLogger(__name__)
 
+# Refreshes in a row with an unsupported answer before a repair issue is raised.
+UNSUPPORTED_ISSUE_AFTER: Final = 3
+
 type DlinkR32ConfigEntry = ConfigEntry[DlinkR32Coordinator]
+
+
+def _error_key(err: HnapError) -> str:
+    """Translation key for a failed refresh."""
+    if isinstance(err, HnapLockedError):
+        return "locked"
+    if isinstance(err, HnapSessionError):
+        return "session_failed"
+    if isinstance(err, HnapRouterBusyError):
+        return "router_busy"
+    if isinstance(err, HnapTimeoutError):
+        return "timeout"
+    return "cannot_connect"
+
+
+def _update_failed(key: str, err: HnapError) -> UpdateFailed:
+    return UpdateFailed(
+        translation_domain=DOMAIN,
+        translation_key=key,
+        translation_placeholders={"error": str(err)},
+    )
 
 
 class DlinkR32Coordinator(DataUpdateCoordinator[RouterData]):
@@ -73,20 +101,13 @@ class DlinkR32Coordinator(DataUpdateCoordinator[RouterData]):
             update_interval=timedelta(seconds=interval),
         )
         self.api = api
+        # Connection data the coordinator was built with; see async_options_updated.
+        self.entry_data = dict(entry.data)
         self._last_fetch: float | None = None
-        # MACs that already have entities, per platform; forgotten on device removal.
-        self.tracked_macs: set[str] = set()
-        self.sensor_macs: set[str] = set()
-        # Last known name per client MAC; kept when the router sends no name.
-        self.client_names: dict[str, str] = {}
-        # Last time each client was seen connected, for consider_home.
-        self.last_active: dict[str, datetime] = {}
-        self.track_unknown = bool(
-            entry.options.get(CONF_TRACK_UNKNOWN, DEFAULT_TRACK_UNKNOWN)
-        )
-        self.consider_home = timedelta(
-            seconds=int(entry.options.get(CONF_CONSIDER_HOME, DEFAULT_CONSIDER_HOME))
-        )
+        # Consecutive refreshes with an answer the integration does not understand.
+        self._unsupported_streak = 0
+        self.clients = ClientTracker()
+        self.apply_options()
 
     @classmethod
     def from_entry(cls, hass: HomeAssistant, entry: DlinkR32ConfigEntry) -> Self:
@@ -104,30 +125,18 @@ class DlinkR32Coordinator(DataUpdateCoordinator[RouterData]):
     async def _async_update_data(self) -> RouterData:
         try:
             data = await self.api.async_fetch_data(dt_util.get_default_time_zone())
-        except HnapLockedError as err:
-            raise UpdateFailed(
-                translation_domain=DOMAIN,
-                translation_key="locked",
-                translation_placeholders={"error": str(err)},
-            ) from err
-        except HnapAuthError as err:
+        except HnapLoginRejectedError as err:
             raise ConfigEntryAuthFailed(
                 translation_domain=DOMAIN, translation_key="invalid_auth"
             ) from err
         except (HnapActionError, HnapParseError) as err:
-            self._set_unsupported_issue(True)
-            raise UpdateFailed(
-                translation_domain=DOMAIN,
-                translation_key="unsupported_response",
-                translation_placeholders={"error": str(err)},
-            ) from err
+            self._note_unsupported(err)
+            raise _update_failed("unsupported_response", err) from err
         except HnapError as err:
-            raise UpdateFailed(
-                translation_domain=DOMAIN,
-                translation_key="cannot_connect",
-                translation_placeholders={"error": str(err)},
-            ) from err
-        self._set_unsupported_issue(False)
+            raise _update_failed(_error_key(err), err) from err
+        if self._unsupported_streak:
+            self._unsupported_streak = 0
+            self._set_unsupported_issue(False)
         monotonic = time.monotonic()
         elapsed = monotonic - self._last_fetch if self._last_fetch else 0.0
         self._last_fetch = monotonic
@@ -143,31 +152,50 @@ class DlinkR32Coordinator(DataUpdateCoordinator[RouterData]):
             len(data.interfaces),
             self.api.multiple_supported,
         )
-        self._sync_device_names(data.clients)
         now = dt_util.now()
-        self.last_active = update_last_active(self.last_active, data.clients, now)
+        self._rename_devices(data.clients, self.clients.update(data.clients, now))
         return enrich(data, self.data, now, elapsed)
 
-    def wants_client(self, mac: str, client: RouterClient) -> bool:
-        """Whether a new client gets entities (unnamed ones only if tracked)."""
-        return self.track_unknown or bool(client.name or self.client_names.get(mac))
+    def _note_unsupported(self, err: HnapError) -> None:
+        """Raise a repair only after several unsupported answers in a row.
+
+        One odd answer (a router mid-restart, a cut-off response) is not a
+        firmware problem; three in a row most likely are.
+        """
+        self._unsupported_streak += 1
+        _LOGGER.debug(
+            "Unsupported router answer %d/%d: %s",
+            self._unsupported_streak,
+            UNSUPPORTED_ISSUE_AFTER,
+            err,
+        )
+        if self._unsupported_streak == UNSUPPORTED_ISSUE_AFTER:
+            self._set_unsupported_issue(True)
+
+    def apply_options(self) -> None:
+        """Read the options; used at start and when they change (no reload)."""
+        options = self.config_entry.options
+        self.update_interval = timedelta(
+            seconds=int(options.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL))
+        )
+        self.clients.track_unknown = bool(
+            options.get(CONF_TRACK_UNKNOWN, DEFAULT_TRACK_UNKNOWN)
+        )
+        self.clients.consider_home = timedelta(
+            seconds=int(options.get(CONF_CONSIDER_HOME, DEFAULT_CONSIDER_HOME))
+        )
 
     def client_is_home(self, mac: str) -> bool:
         """Connected now, or within the consider-home time."""
-        client = self.data.clients.get(mac)
-        return is_home(
-            client is not None and client.connected,
-            self.last_active.get(mac),
-            dt_util.now(),
-            self.consider_home,
-        )
+        return self.clients.is_home(mac, self.data.clients.get(mac), dt_util.now())
 
-    def _sync_device_names(self, clients: dict[str, RouterClient]) -> None:
+    def _rename_devices(
+        self, clients: dict[str, RouterClient], changed: set[str]
+    ) -> None:
         """Rename client devices when the name changes in the router.
 
         Names set by the user in Home Assistant are left alone.
         """
-        self.client_names, changed = merge_client_names(self.client_names, clients)
         if not changed:
             return
         registry = dr.async_get(self.hass)
@@ -176,7 +204,7 @@ class DlinkR32Coordinator(DataUpdateCoordinator[RouterData]):
             device = registry.async_get_device(
                 connections={(CONNECTION_NETWORK_MAC, mac)}
             )
-            name = self.client_names[mac]
+            name = self.clients.names[mac]
             if (
                 device is None
                 or entry_id not in device.config_entries
@@ -199,8 +227,7 @@ class DlinkR32Coordinator(DataUpdateCoordinator[RouterData]):
         clients = self.data.clients if self.data else {}
         if any(mac in clients and clients[mac].connected for mac in macs):
             return False
-        self.tracked_macs.difference_update(macs)
-        self.sensor_macs.difference_update(macs)
+        self.clients.forget(macs)
         return True
 
     async def async_get_profiles(self) -> list[ParentalProfile]:

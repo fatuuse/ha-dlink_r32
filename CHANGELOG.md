@@ -2,6 +2,30 @@
 
 ## [Unreleased]
 
+## [0.0.8] - 2026-12-27
+
+### Added
+- Poll groups in the same batched request: WAN status, clients and traffic every refresh (30 s by default); internet uptime and WAN address every 5 minutes; model, firmware and supported actions every 72 hours, at start-up and after a reconnect.
+- The router's list of supported actions (SOAPActions in GetDeviceSettings) is read. Reboot and the parental-control calls are only sent if the router lists them; diagnostics show the list.
+
+### Security
+- The host is validated in the config flow: only http:// and https://, no user info, paths, queries or fragments, valid host names, and no public, multicast or unspecified IP addresses. Errors are shown on the host field.
+- API answers are limited to 1 MiB, redirects are not followed (a redirect to https:// gives a clear error), and web pages or empty answers count as errors.
+- The host description and README explain what unencrypted HTTP exposes.
+
+### Changed
+- Finer error classes: timeout, router busy (429/503), login rejected, session rejected, no API at the address (404/405/501), response too large, web page instead of API answer. Each has its own translated message.
+- Session recovery: a connection error drops the session, so the first call after a router restart or a long outage signs in fresh; a web page or ERROR answer leads to one new sign-in. A rejected session no longer starts reauthentication; only a rejected sign-in does.
+- The unsupported-firmware repair is raised after three unsupported answers in a row, not after one, and cleared on the next good answer.
+- Client bookkeeping (names, last seen, entity MACs, options) moved from the coordinator to its own `ClientTracker`. It forgets clients the router no longer lists unless they have entities, and keeps at most 512.
+- Python 3.14 or later, as Home Assistant itself requires (`requires-python`, mypy target, CI matrices). Ruff keeps the 3.13 syntax target so local tools on 3.13 can still read the code.
+- Signal strength icon follows the value (`mdi:wifi-strength-1` to `-4`) and shows `mdi:wifi-strength-alert-outline` without a value; the sensor has no value while the client is disconnected.
+- Connection icon: Wi-Fi, Ethernet, `mdi:wifi-off` when offline and a question mark when unknown.
+- Saving the options (update interval, consider home, clients without a name) applies them at once, without reloading the integration or signing in to the router again. The router has no logout call (its web page only forgets the key in the browser), so every reload left a session behind.
+
+### Added
+- Release workflow can be run by hand (Actions → Release → Run workflow) for an existing tag.
+
 ### Fixed
 - Device trackers use the MAC address as unique id again, as Home Assistant's ScannerEntity expects. With the router prefix (0.0.6–0.0.7) trackers could end up without device and without state. Config entry version 1.4 moves tracker ids back; entity ids and history are kept. Client sensors keep the prefixed ids.
 

@@ -52,6 +52,8 @@ class DeviceSettings:
     name: str | None
     mac: str | None
     api_version: str | None = None
+    # Actions the router lists in SOAPActions (bare names); empty if unknown.
+    actions: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True, slots=True)

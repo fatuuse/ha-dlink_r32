@@ -11,7 +11,7 @@
           "verify_ssl": "Verifiera SSL-certifikat"
         },
         "data_description": {
-          "host": "Routerns IP-adress eller värdnamn, t.ex. 192.168.0.1.",
+          "host": "Routerns IP-adress eller värdnamn, t.ex. 192.168.0.1 eller https://192.168.0.1. Med http:// skickas lösenordet aldrig i klartext (challenge–response), men sessionen och all data, som klientnamn, MAC- och IP-adresser, går okrypterat i nätverket. Använd https:// om routern stöder det.",
           "username": "Oftast Admin.",
           "password": "Lösenordet till routerns webbgränssnitt.",
           "verify_ssl": "Används bara med https://. Stäng av för routerns egna självsignerade certifikat."
@@ -34,7 +34,7 @@
           "verify_ssl": "Verifiera SSL-certifikat"
         },
         "data_description": {
-          "host": "Routerns IP-adress eller värdnamn, t.ex. 192.168.0.1.",
+          "host": "Routerns IP-adress eller värdnamn, t.ex. 192.168.0.1 eller https://192.168.0.1. Med http:// skickas lösenordet aldrig i klartext (challenge–response), men sessionen och all data, som klientnamn, MAC- och IP-adresser, går okrypterat i nätverket. Använd https:// om routern stöder det.",
           "username": "Oftast Admin.",
           "password": "Lösenordet till routerns webbgränssnitt.",
           "verify_ssl": "Används bara med https://. Stäng av för routerns egna självsignerade certifikat."
@@ -46,7 +46,12 @@
       "invalid_auth": "Fel användarnamn eller lösenord.",
       "unsupported_device": "Routern svarade, men inte i ett format som stöds.",
       "unknown": "Oväntat fel, se loggen.",
-      "locked": "Routern spärrar inloggning efter misslyckade försök. Vänta och försök igen."
+      "locked": "Routern spärrar inloggning efter misslyckade försök. Vänta och försök igen.",
+      "invalid_host": "Ange en IP-adress eller ett värdnamn, gärna med http:// eller https:// och port. Inga sökvägar, användarnamn eller mellanslag.",
+      "unsupported_scheme": "Bara http:// och https:// stöds.",
+      "not_local_address": "Använd routerns lokala adress (t.ex. 192.168.0.1). Publika IP-adresser accepteras inte.",
+      "redirect_https": "Routern skickar vidare till https://. Ange adressen med https://.",
+      "router_busy": "Routern är upptagen eller startar fortfarande. Försök igen om en minut."
     },
     "abort": {
       "already_configured": "Routern är redan konfigurerad.",
@@ -196,6 +201,15 @@
     },
     "multiple_entries": {
       "message": "Flera routrar är konfigurerade; välj en med config_entry_id."
+    },
+    "session_failed": {
+      "message": "Routern godtog inte en ny session: {error}"
+    },
+    "router_busy": {
+      "message": "Routern är upptagen eller startar fortfarande: {error}"
+    },
+    "timeout": {
+      "message": "Routern svarade inte i tid: {error}"
     }
   },
   "issues": {

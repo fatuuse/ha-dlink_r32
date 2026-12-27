@@ -7,7 +7,6 @@ import logging
 import time
 from collections.abc import Sequence
 from datetime import UTC, tzinfo
-from typing import Final
 from xml.etree import ElementTree as ET
 
 import aiohttp
@@ -18,22 +17,32 @@ from .hnap import (
     ACTION_MULTIPLE,
     ACTION_PROFILES,
     ACTION_REBOOT,
-    BASE_POLL_CALLS,
-    DEVICE_CALL,
+    MAX_RESPONSE_BYTES,
     NO_CONTENT_ACTIONS,
     NO_LOGIN_KEY,
     NULL_CONTENT,
+    POLL_GROUP_INTERVALS,
+    POLL_GROUPS,
     REQUIRED_ACTIONS,
     Call,
     HnapActionError,
-    HnapAuthError,
     HnapConnectionError,
+    HnapError,
     HnapLockedError,
+    HnapLoginRejectedError,
     HnapParseError,
+    HnapResponseTooLargeError,
+    HnapSessionError,
+    HnapTimeoutError,
+    HnapUnexpectedPageError,
+    HnapUnsupportedError,
+    PollGroup,
     build_auth_header,
     build_envelope,
     build_url,
     check_action,
+    check_api_body,
+    check_http_status,
     content_matches,
     derive_login_password,
     derive_private_key,
@@ -47,12 +56,16 @@ from .hnap import (
     parse_xml,
     pause_profile_call,
 )
-from .models import DeviceSettings, ParentalProfile, RouterData
+from .models import ParentalProfile, RouterData
 
 _LOGGER = logging.getLogger(__name__)
 
-# GetDeviceSettings returns ~10 kB (every supported action); refresh it hourly.
-DEVICE_REFRESH_SECONDS: Final = 3600
+
+def _session_rejected(err: HnapError) -> bool:
+    """Whether an error means the session is gone (sign in again)."""
+    if isinstance(err, HnapActionError):
+        return err.result.upper() == "ERROR"
+    return isinstance(err, (HnapSessionError, HnapUnexpectedPageError))
 
 
 class DlinkR32Api:
@@ -78,8 +91,9 @@ class DlinkR32Api:
         self._multiple_supported = True
         self._unsupported: set[str] = set()
         self._content_mismatches = 0
-        self._device: DeviceSettings | None = None
-        self._device_fetched = 0.0
+        # Last data and when each poll group was last fetched (monotonic).
+        self._last: RouterData | None = None
+        self._fetched: dict[PollGroup, float] = {}
         self._lock = asyncio.Lock()
 
     @property
@@ -135,10 +149,15 @@ class DlinkR32Api:
                 data=envelope.encode(),
                 headers=headers,
                 timeout=self._timeout,
+                allow_redirects=False,
             ) as response:
-                text = await response.text()
                 status = response.status
                 response_content = response.headers.get("API-Content")
+                location = response.headers.get("Location", "")
+                if (response.content_length or 0) > MAX_RESPONSE_BYTES:
+                    raise HnapResponseTooLargeError("Response larger than allowed")
+                body = await response.content.read(MAX_RESPONSE_BYTES + 1)
+                charset = response.charset or "utf-8"
         except (aiohttp.ClientError, TimeoutError) as err:
             _LOGGER.debug(
                 "%s failed after %.0f ms: %s",
@@ -146,18 +165,24 @@ class DlinkR32Api:
                 (time.monotonic() - started) * 1000,
                 type(err).__name__,
             )
+            if isinstance(err, TimeoutError):
+                raise HnapTimeoutError("No answer in time") from err
             raise HnapConnectionError(str(err) or type(err).__name__) from err
         _LOGGER.debug(
             "%s -> HTTP %s, %d bytes, %.0f ms",
             action,
             status,
-            len(text),
+            len(body),
             (time.monotonic() - started) * 1000,
         )
-        if status in (401, 403):
-            raise HnapAuthError(f"HTTP {status}")
-        if status >= 400:
-            raise HnapConnectionError(f"HTTP {status}")
+        if len(body) > MAX_RESPONSE_BYTES:
+            raise HnapResponseTooLargeError("Response larger than allowed")
+        check_http_status(status, location, self._url)
+        try:
+            text = body.decode(charset, errors="replace")
+        except LookupError:  # unknown charset in the header
+            text = body.decode("utf-8", errors="replace")
+        check_api_body(text)
         return text, response_content
 
     async def _login(self) -> None:
@@ -199,7 +224,7 @@ class DlinkR32Api:
                 "Assistant clock is correct (now %s UTC)",
                 time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime()),
             )
-            raise HnapAuthError("Login rejected") from err
+            raise HnapLoginRejectedError("Login rejected") from err
         _LOGGER.debug("Signed in")
 
     def _check_response_content(
@@ -217,7 +242,7 @@ class DlinkR32Api:
 
     async def _call_once(self, action: str, envelope: str) -> ET.Element:
         if self._private_key is None:
-            raise HnapAuthError("Not signed in")
+            raise HnapSessionError("Not signed in")
         text, response_content = await self._post(
             action, envelope, self._content_header(action, envelope)
         )
@@ -227,17 +252,41 @@ class DlinkR32Api:
         return root
 
     async def _call(self, action: str, envelope: str) -> ET.Element:
+        """Run an action; sign in first if needed and once more if rejected.
+
+        A connection error drops the session: after a router restart or a
+        long outage the old cookie is gone, so the next call signs in anew.
+        A web page again right after a fresh sign-in is reported as a session
+        error, not as wrong credentials, so it does not start reauth. ERROR
+        again with a fresh session means the action itself is not supported.
+        """
         async with self._lock:
-            if self._private_key is None:
-                await self._login()
             try:
-                return await self._call_once(action, envelope)
-            except (HnapAuthError, HnapActionError) as err:
-                if isinstance(err, HnapActionError) and err.result.upper() != "ERROR":
-                    raise
-                _LOGGER.debug("Session rejected for %s, signing in again", action)
-                await self._login()
-                return await self._call_once(action, envelope)
+                if self._private_key is None:
+                    await self._login()
+                try:
+                    return await self._call_once(action, envelope)
+                except (
+                    HnapSessionError,
+                    HnapUnexpectedPageError,
+                    HnapActionError,
+                ) as err:
+                    if not _session_rejected(err):
+                        raise
+                    _LOGGER.debug("Session rejected for %s, signing in again", action)
+                    await self._login()
+                    try:
+                        return await self._call_once(action, envelope)
+                    except HnapUnexpectedPageError as again:
+                        # Still no API answer with a brand-new session.
+                        raise HnapSessionError(str(again)) from again
+            except HnapConnectionError:
+                self._private_key = None
+                self._cookie = None
+                # The router may have restarted (or been updated): fetch all
+                # groups again on the next refresh.
+                self._fetched.clear()
+                raise
 
     async def async_login(self) -> None:
         """Sign in (validates credentials)."""
@@ -263,27 +312,43 @@ class DlinkR32Api:
             )
             return text
 
-    def _device_due(self) -> bool:
-        return (
-            self._device is None
-            or time.monotonic() - self._device_fetched > DEVICE_REFRESH_SECONDS
-        )
+    @property
+    def supported_actions(self) -> frozenset[str]:
+        """Actions the router lists in GetDeviceSettings (empty until known)."""
+        return self._last.device.actions if self._last else frozenset()
 
-    def _remember_device(self, data: RouterData, included: bool) -> RouterData:
-        if included:
-            self._device = data.device
-            self._device_fetched = time.monotonic()
+    def supports(self, action: str) -> bool:
+        """Whether the router lists an action; True while the list is unknown."""
+        actions = self.supported_actions
+        return not actions or action in actions
+
+    def _due_groups(self, now: float) -> list[PollGroup]:
+        if self._last is None:
+            return list(PollGroup)  # start-up: everything
+        return [
+            group
+            for group, interval in POLL_GROUP_INTERVALS.items()
+            if group not in self._fetched or now - self._fetched[group] >= interval
+        ]
+
+    def _remember(
+        self, data: RouterData, groups: list[PollGroup], now: float
+    ) -> RouterData:
+        self._last = data
+        for group in groups:
+            self._fetched[group] = now
         return data
 
     async def async_fetch_data(self, tz: tzinfo = UTC) -> RouterData:
-        """Fetch everything for one refresh, batched when possible."""
-        include_device = self._device_due()
-        calls = (DEVICE_CALL, *BASE_POLL_CALLS) if include_device else BASE_POLL_CALLS
+        """Fetch one refresh: the fast group always, slower groups when due."""
+        now = time.monotonic()
+        groups = self._due_groups(now)
+        calls = [call for group in groups for call in POLL_GROUPS[group]]
         if self._multiple_supported:
             try:
                 root = await self.async_call_multiple(calls)
-                return self._remember_device(
-                    parse_router_data(root, tz, self._device), include_device
+                return self._remember(
+                    parse_router_data(root, tz, self._last), groups, now
                 )
             except (HnapActionError, HnapParseError) as err:
                 _LOGGER.debug("Batch request not usable (%s), using single calls", err)
@@ -300,22 +365,28 @@ class DlinkR32Api:
                     raise
                 _LOGGER.debug("Optional action %s not supported", call.action)
                 self._unsupported.add(call.action)
-        return self._remember_device(
-            parse_router_data(merged, tz, self._device), include_device
-        )
+        return self._remember(parse_router_data(merged, tz, self._last), groups, now)
 
     async def async_device_settings_raw(self) -> str:
         """GetDeviceSettings (lists the supported actions)."""
         return await self.async_raw(Call(ACTION_DEVICE_SETTINGS))
 
+    def _require(self, action: str) -> None:
+        if not self.supports(action):
+            raise HnapUnsupportedError(f"{action} is not offered by this router")
+
     async def async_reboot(self) -> None:
         """Reboot the router."""
+        self._require(ACTION_REBOOT)
         await self.async_call(Call(ACTION_REBOOT))
 
     async def async_get_profiles(self) -> list[ParentalProfile]:
         """Parental control profiles."""
+        self._require(ACTION_PROFILES)
         return parse_profiles(await self.async_call(Call(ACTION_PROFILES)))
 
     async def async_set_profile_pause(self, uuid: str, paused: bool) -> None:
         """Pause or resume internet for a profile."""
-        await self.async_call(pause_profile_call(uuid, paused))
+        call = pause_profile_call(uuid, paused)
+        self._require(call.action)
+        await self.async_call(call)

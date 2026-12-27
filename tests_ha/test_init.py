@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from datetime import timedelta
 from unittest.mock import MagicMock
 
 from homeassistant.config_entries import SOURCE_REAUTH, ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import issue_registry as ir
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.dlink_r32 import async_remove_config_entry_device
@@ -16,7 +18,12 @@ from custom_components.dlink_r32.const import DOMAIN
 from custom_components.dlink_r32.diagnostics import (
     async_get_config_entry_diagnostics,
 )
-from custom_components.dlink_r32.hnap import HnapAuthError, HnapConnectionError
+from custom_components.dlink_r32.hnap import (
+    HnapConnectionError,
+    HnapLoginRejectedError,
+    HnapParseError,
+    HnapSessionError,
+)
 from custom_components.dlink_r32.models import (
     ClientConnection,
     RouterClient,
@@ -67,7 +74,7 @@ async def test_setup_and_unload(
 async def test_auth_failure_starts_reauth(
     hass: HomeAssistant, mock_entry: MockConfigEntry, mock_api: MagicMock
 ) -> None:
-    mock_api.async_fetch_data.side_effect = HnapAuthError("rejected")
+    mock_api.async_fetch_data.side_effect = HnapLoginRejectedError("rejected")
     await hass.config_entries.async_setup(mock_entry.entry_id)
     await hass.async_block_till_done()
     assert mock_entry.state is ConfigEntryState.SETUP_ERROR
@@ -268,7 +275,7 @@ async def test_tracker_consider_home(
     assert state is not None, "tracker state missing after disconnect"
     assert state.state == "home"
 
-    coordinator.last_active[mac] -= coordinator.consider_home
+    coordinator.clients.last_active[mac] -= coordinator.clients.consider_home
     await coordinator.async_refresh()
     await hass.async_block_till_done()
     state = hass.states.get(tracker)
@@ -368,3 +375,80 @@ async def test_tracker_has_device_and_state(
     await mock_entry.runtime_data.async_refresh()
     await hass.async_block_till_done()
     assert hass.states.get(tracker) is not None
+
+
+async def test_options_applied_without_reload(
+    hass: HomeAssistant, mock_entry: MockConfigEntry, mock_api: MagicMock
+) -> None:
+    """Changed options take effect at once, without a reload or new login."""
+    await setup_integration(hass, mock_entry)
+    coordinator = mock_entry.runtime_data
+    hass.config_entries.async_update_entry(
+        mock_entry,
+        options={"scan_interval": 120, "consider_home": 60, "track_unknown": False},
+    )
+    await hass.async_block_till_done()
+    assert mock_entry.runtime_data is coordinator  # not reloaded
+    assert coordinator.update_interval == timedelta(seconds=120)
+    assert coordinator.clients.consider_home == timedelta(seconds=60)
+    assert coordinator.clients.track_unknown is False
+
+
+async def test_session_error_does_not_start_reauth(
+    hass: HomeAssistant, mock_entry: MockConfigEntry, mock_api: MagicMock
+) -> None:
+    """A rejected session (e.g. router restarting) retries; no reauth flow."""
+    mock_api.async_fetch_data.side_effect = HnapSessionError("HTTP 401")
+    await hass.config_entries.async_setup(mock_entry.entry_id)
+    await hass.async_block_till_done()
+    assert mock_entry.state is ConfigEntryState.SETUP_RETRY
+    flows = hass.config_entries.flow.async_progress()
+    assert not any(flow["context"]["source"] == SOURCE_REAUTH for flow in flows)
+
+
+async def test_recovers_after_outage(
+    hass: HomeAssistant,
+    mock_entry: MockConfigEntry,
+    mock_api: MagicMock,
+    router_data: RouterData,
+) -> None:
+    """Entities go unavailable during an outage and come back afterwards."""
+    await setup_integration(hass, mock_entry)
+    coordinator = mock_entry.runtime_data
+    internet = er.async_get(hass).async_get_entity_id(
+        "binary_sensor", DOMAIN, f"{ROUTER_MAC}_internet"
+    )
+    assert internet is not None
+    mock_api.async_fetch_data.side_effect = HnapConnectionError("refused")
+    for _ in range(3):
+        await coordinator.async_refresh()
+    await hass.async_block_till_done()
+    assert hass.states.get(internet).state == "unavailable"
+    mock_api.async_fetch_data.side_effect = None
+    mock_api.async_fetch_data.return_value = router_data
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+    assert hass.states.get(internet).state == "on"
+
+
+async def test_unsupported_issue_after_repeated_failures(
+    hass: HomeAssistant,
+    mock_entry: MockConfigEntry,
+    mock_api: MagicMock,
+    router_data: RouterData,
+) -> None:
+    """One odd answer raises no repair; three in a row do; success clears it."""
+    await setup_integration(hass, mock_entry)
+    coordinator = mock_entry.runtime_data
+    issues = ir.async_get(hass)
+    issue_id = f"unsupported_firmware_{mock_entry.entry_id}"
+    mock_api.async_fetch_data.side_effect = HnapParseError("odd")
+    await coordinator.async_refresh()
+    assert issues.async_get_issue(DOMAIN, issue_id) is None
+    await coordinator.async_refresh()
+    await coordinator.async_refresh()
+    assert issues.async_get_issue(DOMAIN, issue_id) is not None
+    mock_api.async_fetch_data.side_effect = None
+    mock_api.async_fetch_data.return_value = router_data
+    await coordinator.async_refresh()
+    assert issues.async_get_issue(DOMAIN, issue_id) is None

@@ -44,15 +44,22 @@
         "default": "mdi:lan-connect"
       },
       "signal_strength": {
-        "default": "mdi:wifi-strength-2"
+        "default": "mdi:wifi-strength-alert-outline",
+        "range": {
+          "0": "mdi:wifi-strength-1",
+          "25": "mdi:wifi-strength-2",
+          "50": "mdi:wifi-strength-3",
+          "75": "mdi:wifi-strength-4"
+        }
       },
       "connection": {
-        "default": "mdi:lan",
+        "default": "mdi:lan-disconnect",
         "state": {
           "wifi_2_4": "mdi:wifi",
           "wifi_5": "mdi:wifi",
           "lan": "mdi:ethernet",
-          "offline": "mdi:lan-disconnect"
+          "offline": "mdi:wifi-off",
+          "unknown": "mdi:help-network-outline"
         }
       },
       "last_seen": {

@@ -54,7 +54,11 @@ from .hnap import (
     HnapAuthError,
     HnapConnectionError,
     HnapError,
+    HnapInvalidHostError,
     HnapLockedError,
+    HnapRedirectError,
+    HnapRouterBusyError,
+    normalize_host,
     parse_device_settings,
 )
 from .models import DeviceSettings
@@ -102,6 +106,10 @@ async def _async_validate(
         return None, {"base": "locked"}
     except HnapAuthError:
         return None, {"base": "invalid_auth"}
+    except HnapRedirectError as err:
+        return None, {"base": "redirect_https" if err.to_https else "cannot_connect"}
+    except HnapRouterBusyError:
+        return None, {"base": "router_busy"}
     except HnapConnectionError:
         return None, {"base": "cannot_connect"}
     except HnapError as err:
@@ -114,7 +122,22 @@ async def _async_validate(
 
 
 def _clean(user_input: Mapping[str, Any]) -> dict[str, Any]:
-    return {**user_input, CONF_HOST: str(user_input[CONF_HOST]).strip()}
+    """Strip and validate the host; raises HnapInvalidHostError."""
+    host = str(user_input[CONF_HOST]).strip()
+    normalize_host(host)
+    return {**user_input, CONF_HOST: host}
+
+
+async def _async_check(
+    hass: HomeAssistant, user_input: Mapping[str, Any]
+) -> tuple[dict[str, Any] | None, DeviceSettings | None, dict[str, str]]:
+    """Validate the host, then sign in. Returns (data, device, errors)."""
+    try:
+        data = _clean(user_input)
+    except HnapInvalidHostError as err:
+        return None, None, {CONF_HOST: err.reason}
+    device, errors = await _async_validate(hass, data)
+    return data, device, errors
 
 
 class DlinkR32ConfigFlow(ConfigFlow, domain=DOMAIN):
@@ -129,9 +152,8 @@ class DlinkR32ConfigFlow(ConfigFlow, domain=DOMAIN):
         """Ask for host and credentials."""
         errors: dict[str, str] = {}
         if user_input is not None:
-            data = _clean(user_input)
-            device, errors = await _async_validate(self.hass, data)
-            if device is not None:
+            data, device, errors = await _async_check(self.hass, user_input)
+            if data is not None and device is not None:
                 await self.async_set_unique_id(device.mac or data[CONF_HOST].lower())
                 self._abort_if_unique_id_configured(
                     updates={CONF_HOST: data[CONF_HOST]}
@@ -179,9 +201,8 @@ class DlinkR32ConfigFlow(ConfigFlow, domain=DOMAIN):
         entry = self._get_reconfigure_entry()
         errors: dict[str, str] = {}
         if user_input is not None:
-            data = _clean(user_input)
-            device, errors = await _async_validate(self.hass, data)
-            if device is not None:
+            data, device, errors = await _async_check(self.hass, user_input)
+            if data is not None and device is not None:
                 await self.async_set_unique_id(device.mac or data[CONF_HOST].lower())
                 self._abort_if_unique_id_mismatch()
                 return self.async_update_reload_and_abort(entry, data=data)

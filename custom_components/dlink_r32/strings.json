@@ -11,7 +11,7 @@
           "verify_ssl": "Verify SSL certificate"
         },
         "data_description": {
-          "host": "IP address or host name of the router, e.g. 192.168.0.1.",
+          "host": "IP address or host name of the router, e.g. 192.168.0.1 or https://192.168.0.1. With http:// the password is never sent in plain text (challenge–response), but the session and all data, such as client names, MAC and IP addresses, travel unencrypted on your network. Use https:// if the router supports it.",
           "username": "Usually Admin.",
           "password": "The password for the router web interface.",
           "verify_ssl": "Only used with https://. Turn off for the router's own self-signed certificate."
@@ -34,7 +34,7 @@
           "verify_ssl": "Verify SSL certificate"
         },
         "data_description": {
-          "host": "IP address or host name of the router, e.g. 192.168.0.1.",
+          "host": "IP address or host name of the router, e.g. 192.168.0.1 or https://192.168.0.1. With http:// the password is never sent in plain text (challenge–response), but the session and all data, such as client names, MAC and IP addresses, travel unencrypted on your network. Use https:// if the router supports it.",
           "username": "Usually Admin.",
           "password": "The password for the router web interface.",
           "verify_ssl": "Only used with https://. Turn off for the router's own self-signed certificate."
@@ -46,7 +46,12 @@
       "invalid_auth": "Wrong username or password.",
       "unsupported_device": "The router answered, but not in a supported format.",
       "unknown": "Unexpected error, see the log.",
-      "locked": "The router blocks sign-in after failed attempts. Wait and try again."
+      "locked": "The router blocks sign-in after failed attempts. Wait and try again.",
+      "invalid_host": "Enter an IP address or host name, optionally with http:// or https:// and a port. No paths, user names or spaces.",
+      "unsupported_scheme": "Only http:// and https:// are supported.",
+      "not_local_address": "Use the router's local address (e.g. 192.168.0.1). Public IP addresses are not accepted.",
+      "redirect_https": "The router redirects to https://. Enter the address with https://.",
+      "router_busy": "The router is busy or still starting. Try again in a minute."
     },
     "abort": {
       "already_configured": "This router is already configured.",
@@ -196,6 +201,15 @@
     },
     "multiple_entries": {
       "message": "Several routers are set up; choose one with config_entry_id."
+    },
+    "session_failed": {
+      "message": "The router did not accept a new session: {error}"
+    },
+    "router_busy": {
+      "message": "The router is busy or still starting: {error}"
+    },
+    "timeout": {
+      "message": "The router did not answer in time: {error}"
     }
   },
   "issues": {

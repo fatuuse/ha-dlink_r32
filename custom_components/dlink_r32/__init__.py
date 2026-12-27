@@ -34,7 +34,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: DlinkR32ConfigEntry) -> 
     await coordinator.async_config_entry_first_refresh()
     entry.runtime_data = coordinator
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
-    entry.async_on_unload(entry.add_update_listener(_async_reload))
+    entry.async_on_unload(entry.add_update_listener(_async_entry_updated))
     return True
 
 
@@ -55,5 +55,14 @@ async def async_remove_config_entry_device(
     return entry.runtime_data.can_remove_device(device)
 
 
-async def _async_reload(hass: HomeAssistant, entry: DlinkR32ConfigEntry) -> None:
-    await hass.config_entries.async_reload(entry.entry_id)
+async def _async_entry_updated(hass: HomeAssistant, entry: DlinkR32ConfigEntry) -> None:
+    """Apply changed options without a reload (and without a new router login).
+
+    Changed connection data comes from reauth or reconfigure, which reload
+    the entry themselves.
+    """
+    coordinator = entry.runtime_data
+    if dict(entry.data) != coordinator.entry_data:
+        return
+    coordinator.apply_options()
+    await coordinator.async_request_refresh()

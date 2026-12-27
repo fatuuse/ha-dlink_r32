@@ -55,7 +55,7 @@ class DlinkR32ClientEntity(CoordinatorEntity[DlinkR32Coordinator]):
         client = coordinator.data.clients.get(mac)
         name = (
             (client.name if client else None)
-            or coordinator.client_names.get(mac)
+            or coordinator.clients.names.get(mac)
             or mac
         )
         entry = coordinator.config_entry
@@ -100,7 +100,7 @@ def async_add_new_clients(
             for mac, client in coordinator.data.clients.items()
             if mac not in known
             and (client.connected or not only_connected)
-            and coordinator.wants_client(mac, client)
+            and coordinator.clients.wants(mac, client)
         ]
         if new:
             known.update(new)

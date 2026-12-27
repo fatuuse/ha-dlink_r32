@@ -62,6 +62,12 @@ Skriptet frågar efter lösenordet, loggar in en gång och anropar routerns läs
 
 Routern spärrar inloggning en stund efter flera misslyckade försök.
 
+## Säkerhet
+
+- **Adress:** bara `http://` och `https://` accepteras, med IP-adress eller värdnamn och eventuell port. Sökvägar, användarnamn i adressen och publika IP-adresser nekas, eftersom routern ska nås på det lokala nätverket.
+- **Okrypterad HTTP:** lösenordet skickas aldrig i klartext (routern använder challenge–response med HMAC). Men sessionens cookie och all data, som klientnamn, MAC- och IP-adresser, går okrypterat. Den som kan avlyssna nätverket kan läsa den och i princip ta över sessionen. Använd `https://` om routern stöder det (stäng då av certifikatkontroll för routerns självsignerade certifikat).
+- **Svar från routern:** högst 1 MiB per svar, inga omdirigeringar följs, och webbsidor eller tomma svar i stället för API-svar räknas som fel.
+
 ## Beroenden
 Integrationen använder paketet `cryptography` för AES-krypteringen som routern kräver. Det ingår i Home Assistant core och listas därför inte i `manifest.json`. Om Home Assistant någon gång slutar leverera paketet måste det läggas till under `requirements` i manifestet. Testerna i CI installerar `cryptography>=42`.
 
