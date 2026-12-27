@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import time
+from dataclasses import replace
 from datetime import timedelta
 from pathlib import Path
 from typing import Final, Self
@@ -52,7 +53,7 @@ from .hnap import (
     redact_text,
 )
 from .models import ParentalProfile, RouterClient, RouterData
-from .summaries import enrich
+from .summaries import correct_last_seen, enrich, router_clock_offset
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -106,6 +107,7 @@ class DlinkR32Coordinator(DataUpdateCoordinator[RouterData]):
         self._last_fetch: float | None = None
         # Consecutive refreshes with an answer the integration does not understand.
         self._unsupported_streak = 0
+        self._clock_offset = timedelta(0)
         self.clients = ClientTracker()
         self.apply_options()
 
@@ -153,6 +155,16 @@ class DlinkR32Coordinator(DataUpdateCoordinator[RouterData]):
             self.api.multiple_supported,
         )
         now = dt_util.now()
+        offset = router_clock_offset(data.clients, now)
+        if offset != self._clock_offset:
+            self._clock_offset = offset
+            _LOGGER.debug(
+                "Router LastSeen times are %s ahead; corrected "
+                "(check the time zone in the router and in Home Assistant)",
+                offset,
+            )
+        if offset:
+            data = replace(data, clients=correct_last_seen(data.clients, offset))
         self._rename_devices(data.clients, self.clients.update(data.clients, now))
         return enrich(data, self.data, now, elapsed)
 
