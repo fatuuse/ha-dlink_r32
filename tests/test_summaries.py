@@ -21,9 +21,11 @@ from dlink_r32.models import (
 from dlink_r32.summaries import (
     compute_rates,
     connected_since,
+    correct_last_seen,
     enrich,
     is_home,
     merge_client_names,
+    router_clock_offset,
     update_last_active,
 )
 
@@ -124,3 +126,25 @@ def test_consider_home() -> None:
     assert is_home(True, None, NOW, window)
     assert not is_home(False, None, NOW, window)
     assert not is_home(False, NOW - timedelta(seconds=1), NOW, timedelta(0))
+
+
+def test_router_clock_offset() -> None:
+    a, b = "02:00:00:00:00:01", "02:00:00:00:00:02"
+    # Router stamps local time as if it were an hour ahead (wrong time zone).
+    ahead = replace(
+        _client(a, "Test A"), last_seen=NOW + timedelta(hours=1, seconds=20)
+    )
+    offline = replace(
+        _client(b, "Test B"), connected=False, last_seen=NOW + timedelta(minutes=30)
+    )
+    clients = {a: ahead, b: offline}
+    offset = router_clock_offset(clients, NOW)
+    assert offset == timedelta(hours=1)
+    fixed = correct_last_seen(clients, offset)
+    assert fixed[a].last_seen == NOW + timedelta(seconds=20)
+    assert fixed[b].last_seen == NOW - timedelta(minutes=30)
+    # Small drift is not a time zone: left alone.
+    drift = {a: replace(ahead, last_seen=NOW + timedelta(minutes=3))}
+    assert router_clock_offset(drift, NOW) == timedelta(0)
+    assert router_clock_offset({}, NOW) == timedelta(0)
+    assert correct_last_seen(clients, timedelta(0)) is clients

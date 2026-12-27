@@ -11,6 +11,8 @@ from .models import InterfaceStats, RouterClient, RouterData, RouterInterface
 
 # Keep "connected since" steady unless it moves more than this.
 CONNECTED_SINCE_TOLERANCE: Final = timedelta(minutes=2)
+# Time zones differ in steps of 15 minutes; smaller gaps are clock drift.
+CLOCK_STEP: Final = timedelta(minutes=15)
 
 
 def _rate(current: int, previous: int, elapsed: float) -> float:
@@ -133,3 +135,39 @@ def is_home(
     if last_active is None:
         return False
     return timedelta(0) <= now - last_active < consider_home
+
+
+def router_clock_offset(
+    clients: Mapping[str, RouterClient], now: datetime
+) -> timedelta:
+    """How far the router's LastSeen times are ahead of real time.
+
+    LastSeen has no time zone. Connected clients are "last seen" right now on
+    the router's clock, so the newest of them shows the router's idea of now.
+    If the router's time zone (or Home Assistant's) is set differently, the
+    gap is whole 15-minute steps; it is rounded to those and 0 otherwise.
+    """
+    seen = [
+        client.last_seen
+        for client in clients.values()
+        if client.connected and client.last_seen is not None
+    ]
+    if not seen:
+        return timedelta(0)
+    gap = max(seen) - now
+    steps = round(gap / CLOCK_STEP)
+    return CLOCK_STEP * steps
+
+
+def correct_last_seen(
+    clients: dict[str, RouterClient], offset: timedelta
+) -> dict[str, RouterClient]:
+    """Shift every LastSeen by the router's clock offset."""
+    if not offset:
+        return clients
+    return {
+        mac: client
+        if client.last_seen is None
+        else replace(client, last_seen=client.last_seen - offset)
+        for mac, client in clients.items()
+    }

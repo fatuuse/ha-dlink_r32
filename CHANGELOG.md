@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-27
+
+### Added
+- After each automatic release, tags and releases older than the newest five are removed (`prune` job in `tag.yml`), so HACS does not list versions without a release zip.
+
+### Fixed
+- `delete-tag.yml` replaced by `cleanup.yml`: a release deleted on GitHub takes its tag and its workflow runs with it. Run by hand it deletes a release (optionally its tag) and workflow runs (for a release, failed and cancelled, or all but the latest per workflow).
+- "Last seen" could lie in the future (e.g. "in 55 minutes") when the router's time zone differs from Home Assistant's: LastSeen has no time zone. The gap is measured on connected clients (whose LastSeen is the router's "now"), rounded to 15-minute steps, and subtracted. A debug line names the offset.
+
 ### Changed
 - Device trackers and the client IP address sensor are shown with the sensors on the device page instead of under diagnostics.
 
