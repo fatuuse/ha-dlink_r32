@@ -67,6 +67,9 @@ class DlinkR32ClientTracker(CoordinatorEntity[DlinkR32Coordinator], ScannerEntit
     # ScannerEntity is disabled by default in newer Home Assistant versions.
     # Trackers are only created for clients seen connected, so keep them on.
     _attr_entity_registry_enabled_default = True
+    # ScannerEntity is a diagnostic entity by default; presence belongs with
+    # the sensors on the device page.
+    _attr_entity_category = None
 
     def __init__(
         self, coordinator: DlinkR32Coordinator, mac: str, name: str | None

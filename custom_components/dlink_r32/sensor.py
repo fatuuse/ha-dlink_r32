@@ -203,7 +203,6 @@ CLIENT_SENSORS: tuple[DlinkR32ClientSensorDescription, ...] = (
     DlinkR32ClientSensorDescription(
         key="ip_address",
         translation_key="ip_address",
-        entity_category=EntityCategory.DIAGNOSTIC,
         entity_registry_enabled_default=False,
         value_fn=lambda client: client.ip,
     ),

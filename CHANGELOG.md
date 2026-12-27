@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Changed
+- Device trackers and the client IP address sensor are shown with the sensors on the device page instead of under diagnostics.
+
 ## [0.1.0] - 2026-12-27
 
 ### Fixed

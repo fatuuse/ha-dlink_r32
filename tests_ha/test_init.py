@@ -372,6 +372,7 @@ async def test_tracker_has_device_and_state(
     entry = registry.async_get(tracker)
     assert entry is not None
     assert entry.device_id is not None
+    assert entry.entity_category is None  # not diagnostic
     await mock_entry.runtime_data.async_refresh()
     await hass.async_block_till_done()
     assert hass.states.get(tracker) is not None
