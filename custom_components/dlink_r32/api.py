@@ -156,7 +156,14 @@ class DlinkR32Api:
                 location = response.headers.get("Location", "")
                 if (response.content_length or 0) > MAX_RESPONSE_BYTES:
                     raise HnapResponseTooLargeError("Response larger than allowed")
-                body = await response.content.read(MAX_RESPONSE_BYTES + 1)
+                # read(n) returns as soon as *some* data has arrived (often
+                # one TCP segment), so read chunks until the end.
+                buffer = bytearray()
+                async for chunk in response.content.iter_chunked(65536):
+                    buffer += chunk
+                    if len(buffer) > MAX_RESPONSE_BYTES:
+                        break
+                body = bytes(buffer)
                 charset = response.charset or "utf-8"
         except (aiohttp.ClientError, TimeoutError) as err:
             _LOGGER.debug(
@@ -350,7 +357,9 @@ class DlinkR32Api:
                 return self._remember(
                     parse_router_data(root, tz, self._last), groups, now
                 )
-            except (HnapActionError, HnapParseError) as err:
+            except (HnapActionError, HnapUnsupportedError) as err:
+                # Only when the router says it cannot batch; a broken or cut-off
+                # answer is reported as such and the next refresh batches again.
                 _LOGGER.debug("Batch request not usable (%s), using single calls", err)
                 self._multiple_supported = False
 

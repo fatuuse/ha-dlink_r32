@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import sys
+from collections.abc import AsyncIterator
 from pathlib import Path
 from types import TracebackType
 from typing import Self
@@ -35,7 +36,13 @@ class FakeResponse:
         self.content = self
 
     async def read(self, limit: int = -1) -> bytes:
-        return self._body if limit < 0 else self._body[:limit]
+        # Like aiohttp: read(n) may return just the first segment.
+        return self._body[:1400] if limit >= 0 else self._body
+
+    async def iter_chunked(self, size: int) -> AsyncIterator[bytes]:
+        # Real answers arrive in TCP-segment sized pieces.
+        for start in range(0, len(self._body), 1400):
+            yield self._body[start : start + 1400]
 
     async def __aenter__(self) -> Self:
         return self
@@ -358,3 +365,36 @@ def test_oversized_response_rejected() -> None:
     except hnap.HnapResponseTooLargeError:
         return
     raise AssertionError("expected HnapResponseTooLargeError")
+
+
+def test_large_answer_read_completely() -> None:
+    """Answers larger than one TCP segment are read to the end (0.0.8 bug)."""
+    router = FakeRouter()
+    api = _api(router)
+    data = asyncio.run(api.async_fetch_data())
+    assert data.connected_clients == 3
+    assert api.multiple_supported
+
+
+def test_broken_batch_answer_keeps_batching() -> None:
+    """A cut-off batch answer is an error, but batching is not turned off."""
+    router = FakeRouter()
+    api = _api(router)
+    asyncio.run(api.async_fetch_data())
+
+    original = router.post
+
+    def cut(url: str, **kwargs: object) -> FakeResponse:
+        response = original(url, **kwargs)  # type: ignore[arg-type]
+        if "GetMultipleResults" in str(kwargs.get("headers")):
+            response._body = response._body[:200]
+        return response
+
+    router.post = cut  # type: ignore[method-assign]
+    try:
+        asyncio.run(api.async_fetch_data())
+    except hnap.HnapParseError:
+        pass
+    else:
+        raise AssertionError("expected HnapParseError")
+    assert api.multiple_supported

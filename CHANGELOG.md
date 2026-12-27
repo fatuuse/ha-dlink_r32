@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-27
+
+### Fixed
+- Answers larger than one network packet were cut off (0.0.8 read only the first part), so every refresh failed with "Invalid XML". The answer is now read to the end, still within the 1 MiB limit.
+- A broken or cut-off batch answer no longer turns batching off; only a router that rejects GetMultipleResults falls back to single calls.
+
 ## [0.0.8] - 2026-12-27
 
 ### Added
