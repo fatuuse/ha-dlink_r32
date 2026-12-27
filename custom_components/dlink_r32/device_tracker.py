@@ -27,7 +27,7 @@ async def async_setup_entry(
     connect, so long-gone devices do not clutter Home Assistant.
     """
     coordinator = entry.runtime_data
-    tracked = coordinator.tracked_macs
+    tracked = coordinator.clients.tracked_macs
     registry = er.async_get(hass)
     restored = [
         DlinkR32ClientTracker(coordinator, parsed[0], reg.original_name)
@@ -47,7 +47,7 @@ async def async_setup_entry(
             for mac, client in coordinator.data.clients.items()
             if mac not in tracked
             and client.connected
-            and coordinator.wants_client(mac, client)
+            and coordinator.clients.wants(mac, client)
         ]
         if not new:
             return
@@ -77,7 +77,7 @@ class DlinkR32ClientTracker(CoordinatorEntity[DlinkR32Coordinator], ScannerEntit
         # ScannerEntity uses the MAC as unique id; Home Assistant's tracker
         # handling relies on that, so trackers keep it (sensors are prefixed).
         client = coordinator.data.clients.get(mac)
-        known = coordinator.client_names.get(mac)
+        known = coordinator.clients.names.get(mac)
         device_name = (client.name if client else None) or known or name or mac
         # Same device as the client sensors, matched by MAC (required by HA).
         self._attr_device_info = DeviceInfo(
@@ -97,7 +97,9 @@ class DlinkR32ClientTracker(CoordinatorEntity[DlinkR32Coordinator], ScannerEntit
             return
         self._ip = client.ip
         self._hostname = (
-            client.name or self.coordinator.client_names.get(self.mac) or self._hostname
+            client.name
+            or self.coordinator.clients.names.get(self.mac)
+            or self._hostname
         )
         self._attr_extra_state_attributes = {
             "connection": client.connection.value,

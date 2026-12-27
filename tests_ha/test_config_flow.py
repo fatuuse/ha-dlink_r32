@@ -15,6 +15,10 @@ from custom_components.dlink_r32.hnap import (
     HnapAuthError,
     HnapConnectionError,
     HnapLockedError,
+    HnapLoginRejectedError,
+    HnapRedirectError,
+    HnapRouterBusyError,
+    HnapUnsupportedError,
 )
 from custom_components.dlink_r32.models import DeviceSettings
 
@@ -53,8 +57,12 @@ async def test_user_flow_creates_entry(hass: HomeAssistant) -> None:
 async def test_user_flow_errors(hass: HomeAssistant) -> None:
     cases = (
         (HnapAuthError(), "invalid_auth"),
+        (HnapLoginRejectedError(), "invalid_auth"),
         (HnapConnectionError(), "cannot_connect"),
         (HnapLockedError(), "locked"),
+        (HnapRedirectError(to_https=True), "redirect_https"),
+        (HnapRouterBusyError(), "router_busy"),
+        (HnapUnsupportedError(), "unsupported_device"),
     )
     for error, key in cases:
         result = await hass.config_entries.flow.async_init(
@@ -66,6 +74,26 @@ async def test_user_flow_errors(hass: HomeAssistant) -> None:
                 result["flow_id"], ENTRY_DATA
             )
         assert result["errors"] == {"base": key}
+
+
+async def test_user_flow_invalid_host(hass: HomeAssistant) -> None:
+    """Bad addresses are refused before anything is sent to them."""
+    cases = {
+        "ftp://192.168.0.1": "unsupported_scheme",
+        "http://user@192.168.0.1": "invalid_host",
+        "192.168.0.1/admin": "invalid_host",
+        "8.8.8.8": "not_local_address",
+    }
+    for host, key in cases.items():
+        result = await hass.config_entries.flow.async_init(
+            DOMAIN, context={"source": config_entries.SOURCE_USER}
+        )
+        with patch(FLOW_API) as api_cls:
+            result = await hass.config_entries.flow.async_configure(
+                result["flow_id"], {**ENTRY_DATA, "host": host}
+            )
+        assert result["errors"] == {"host": key}, host
+        api_cls.assert_not_called()
 
 
 async def test_reauth(hass: HomeAssistant, mock_entry: MockConfigEntry) -> None:

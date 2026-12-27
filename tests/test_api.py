@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import sys
 from pathlib import Path
 from types import TracebackType
@@ -10,6 +11,7 @@ from typing import Self
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import aiohttp
 from helpers import fixture
 
 from dlink_r32 import hnap
@@ -22,13 +24,18 @@ CHALLENGE = hnap.LoginChallenge("TESTCHALLENGE000", "TESTCOOKIE", "TESTPUBLICKEY
 class FakeResponse:
     """Minimal aiohttp response."""
 
-    def __init__(self, text: str, headers: dict[str, str] | None = None) -> None:
-        self.status = 200
-        self._text = text
+    def __init__(
+        self, text: str, headers: dict[str, str] | None = None, status: int = 200
+    ) -> None:
+        self.status = status
+        self._body = text.encode()
         self.headers = headers or {}
+        self.charset = "utf-8"
+        self.content_length = len(self._body)
+        self.content = self
 
-    async def text(self) -> str:
-        return self._text
+    async def read(self, limit: int = -1) -> bytes:
+        return self._body if limit < 0 else self._body[:limit]
 
     async def __aenter__(self) -> Self:
         return self
@@ -55,6 +62,10 @@ class FakeRouter:
     def __init__(self, *, batch: bool = True, locked: int = 0) -> None:
         self.batch = batch
         self.locked = locked
+        # Session state: a restart forgets it; an outage refuses connections.
+        self.session_valid = False
+        self.down = 0
+        self.login_pages = 0
         self.actions: list[str] = []
         self.bodies: list[str] = []
         self.private_key = hnap.derive_private_key(CHALLENGE, PASSWORD)
@@ -63,10 +74,24 @@ class FakeRouter:
         value, ts = headers["API-AUTH"].split(" ")
         return hnap.build_auth_header(key, action, int(ts)).split(" ")[0] == value
 
+    def restart(self) -> None:
+        """Router reboot: the old session is gone."""
+        self.session_valid = False
+
     def post(
-        self, url: str, *, data: bytes, headers: dict[str, str], timeout: object
+        self,
+        url: str,
+        *,
+        data: bytes,
+        headers: dict[str, str],
+        timeout: object,
+        allow_redirects: bool = True,
     ) -> FakeResponse:
         assert url.endswith("/DHMAPI/")
+        assert allow_redirects is False
+        if self.down:
+            self.down -= 1
+            raise aiohttp.ClientError("connection refused")
         action = headers["API-ACTION"]
         self.actions.append(action)
         body = data.decode()
@@ -89,8 +114,15 @@ class FakeRouter:
             ok = self._auth_ok(self.private_key, action, headers) and (
                 f"<LoginPassword>{expected}</LoginPassword>" in body
             )
+            self.session_valid = ok
             return FakeResponse(_result(action, "success" if ok else "FAILED"))
-        if not self._auth_ok(self.private_key, action, headers):
+        if self.login_pages:
+            self.login_pages -= 1
+            self.session_valid = False
+            return FakeResponse("<!DOCTYPE html><html><body>Login</body></html>")
+        if not self.session_valid or not self._auth_ok(
+            self.private_key, action, headers
+        ):
             return FakeResponse(_result(action, "ERROR"))
         if action != hnap.ACTION_DEVICE_SETTINGS:
             assert hnap.content_matches(self.private_key, headers["API-CONTENT"], body)
@@ -133,16 +165,41 @@ def test_login_and_batch_fetch() -> None:
     assert api.content_mismatches == 0
 
 
-def test_device_settings_only_when_due() -> None:
+def test_poll_groups_when_due() -> None:
+    """Start-up fetches everything; then uptime every 5 min, device every 72 h."""
     router = FakeRouter()
     api = _api(router)
     asyncio.run(api.async_fetch_data())
     assert "<GetDeviceSettings/>" in router.bodies[-1]
+    assert "<GetInternetConnUpTime/>" in router.bodies[-1]
     data = asyncio.run(api.async_fetch_data())
     assert "<GetDeviceSettings/>" not in router.bodies[-1]
+    assert "<GetInternetConnUpTime/>" not in router.bodies[-1]
+    assert "<GetClientInfov2/>" in router.bodies[-1]
     assert data.device.model == "R32"  # cached
-    api._device_fetched -= 3601
+    api._fetched[hnap.PollGroup.UPTIME] -= 301
     asyncio.run(api.async_fetch_data())
+    assert "<GetInternetConnUpTime/>" in router.bodies[-1]
+    assert "<GetDeviceSettings/>" not in router.bodies[-1]
+    api._fetched[hnap.PollGroup.DEVICE] -= 72 * 3600 + 1
+    asyncio.run(api.async_fetch_data())
+    assert "<GetDeviceSettings/>" in router.bodies[-1]
+
+
+def test_all_groups_after_reconnect() -> None:
+    """After a connection error (possible restart) every group is fetched."""
+    router = FakeRouter()
+    api = _api(router)
+
+    async def run() -> None:
+        await api.async_fetch_data()
+        await api.async_fetch_data()
+        router.down = 1
+        with contextlib.suppress(hnap.HnapConnectionError):
+            await api.async_fetch_data()
+        await api.async_fetch_data()
+
+    asyncio.run(run())
     assert "<GetDeviceSettings/>" in router.bodies[-1]
 
 
@@ -198,3 +255,106 @@ if __name__ == "__main__":
         if name.startswith("test_") and callable(func):
             func()
             print(f"ok {name}")
+
+
+def test_reconnect_after_router_restart() -> None:
+    """A restart invalidates the session; the next call signs in again."""
+    router = FakeRouter()
+    api = _api(router)
+
+    async def run() -> None:
+        await api.async_fetch_data()
+        router.restart()
+        data = await api.async_fetch_data()
+        assert data.connected_clients == 3
+
+    asyncio.run(run())
+    assert router.actions.count("Login") == 4  # two sign-ins, two steps each
+
+
+def test_reconnect_after_long_outage() -> None:
+    """Connection errors drop the session; recovery signs in fresh."""
+    router = FakeRouter()
+    api = _api(router)
+
+    async def run() -> None:
+        await api.async_fetch_data()
+        router.down = 5
+        router.restart()  # the router rebooted during the outage
+        for _ in range(5):
+            try:
+                await api.async_fetch_data()
+            except hnap.HnapConnectionError:
+                pass
+            else:
+                raise AssertionError("expected HnapConnectionError")
+        before = len(router.actions)
+        data = await api.async_fetch_data()
+        assert data.connected_clients == 3
+        # Signed in at once instead of first failing with the old session.
+        assert router.actions[before:] == ["Login", "Login", "GetMultipleResults"]
+
+    asyncio.run(run())
+
+
+def test_login_page_means_new_session() -> None:
+    """A web page instead of XML (session gone) leads to a new sign-in."""
+    router = FakeRouter()
+    api = _api(router)
+
+    async def run() -> None:
+        await api.async_fetch_data()
+        router.login_pages = 1
+        data = await api.async_fetch_data()
+        assert data.connected_clients == 3
+
+    asyncio.run(run())
+
+
+def test_session_rejected_twice_is_not_wrong_password() -> None:
+    """If a fresh session is rejected too, it is a session error (no reauth)."""
+    router = FakeRouter()
+    api = _api(router)
+
+    async def run() -> None:
+        await api.async_fetch_data()
+        router.login_pages = 2  # a web page even with a fresh session
+        try:
+            await api.async_call(hnap.Call(hnap.ACTION_CLIENT_INFO))
+        except hnap.HnapSessionError:
+            return
+        raise AssertionError("expected HnapSessionError")
+
+    asyncio.run(run())
+
+
+def test_http_errors_are_classified() -> None:
+    cases: list[tuple[int, str, type[Exception]]] = [
+        (302, "https://192.168.0.1/", hnap.HnapRedirectError),
+        (401, "", hnap.HnapSessionError),
+        (404, "", hnap.HnapUnsupportedError),
+        (503, "", hnap.HnapRouterBusyError),
+        (500, "", hnap.HnapConnectionError),
+    ]
+    for status, location, expected in cases:
+        try:
+            hnap.check_http_status(status, location, "http://192.168.0.1/DHMAPI/")
+        except expected as err:
+            if status == 302:
+                assert isinstance(err, hnap.HnapRedirectError) and err.to_https
+            continue
+        raise AssertionError(f"HTTP {status}: expected {expected.__name__}")
+    hnap.check_http_status(200, "", "http://192.168.0.1/DHMAPI/")
+
+
+def test_oversized_response_rejected() -> None:
+    class BigRouter(FakeRouter):
+        def post(self, url: str, **kwargs: object) -> FakeResponse:  # type: ignore[override]
+            return FakeResponse("<x>" + "a" * (hnap.MAX_RESPONSE_BYTES + 10) + "</x>")
+
+    api = _api(BigRouter())
+    try:
+        asyncio.run(api.async_login())
+    except hnap.HnapResponseTooLargeError:
+        return
+    raise AssertionError("expected HnapResponseTooLargeError")

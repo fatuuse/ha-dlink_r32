@@ -182,7 +182,8 @@ CLIENT_SENSORS: tuple[DlinkR32ClientSensorDescription, ...] = (
         native_unit_of_measurement=PERCENTAGE,
         state_class=SensorStateClass.MEASUREMENT,
         entity_registry_enabled_default=False,
-        value_fn=lambda client: client.signal,
+        # No value while disconnected, so the icon shows the alert variant.
+        value_fn=lambda client: client.signal if client.connected else None,
     ),
     DlinkR32ClientSensorDescription(
         key="connection",
@@ -247,7 +248,7 @@ async def async_setup_entry(
             for description in CLIENT_SENSORS
         )
 
-    known = coordinator.sensor_macs
+    known = coordinator.clients.sensor_macs
     router = entry.unique_id or entry.entry_id
     restored = {
         parsed[0]

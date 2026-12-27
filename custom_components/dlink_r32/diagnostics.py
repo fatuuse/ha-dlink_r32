@@ -28,6 +28,7 @@ async def async_get_config_entry_diagnostics(
         "api": {
             "batch_supported": api.multiple_supported,
             "unsupported_actions": sorted(api.unsupported_actions),
+            "supported_actions": sorted(api.supported_actions),
             "content_mismatches": api.content_mismatches,
         },
         "device": {

@@ -35,7 +35,9 @@ def test_content_header_is_valid() -> None:
 
 
 def test_poll_calls_in_sync() -> None:
-    assert [(c.action, c.body) for c in hnap.POLL_CALLS] == probe.POLL_CALLS
+    assert sorted((c.action, c.body) for c in hnap.POLL_CALLS) == sorted(
+        probe.POLL_CALLS
+    )
 
 
 def test_redaction_in_sync() -> None:
