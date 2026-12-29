@@ -6,7 +6,6 @@ from homeassistant.components.device_tracker import ScannerEntity
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
-from homeassistant.helpers.device_registry import CONNECTION_NETWORK_MAC, DeviceInfo
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
@@ -64,9 +63,6 @@ class DlinkR32ClientTracker(CoordinatorEntity[DlinkR32Coordinator], ScannerEntit
     _attr_has_entity_name = True
     # The tracker is the device's main entity and takes the device name.
     _attr_name = None
-    # ScannerEntity is disabled by default in newer Home Assistant versions.
-    # Trackers are only created for clients seen connected, so keep them on.
-    _attr_entity_registry_enabled_default = True
     # ScannerEntity is a diagnostic entity by default; presence belongs with
     # the sensors on the device page.
     _attr_entity_category = None
@@ -79,18 +75,19 @@ class DlinkR32ClientTracker(CoordinatorEntity[DlinkR32Coordinator], ScannerEntit
         self.mac = mac
         # ScannerEntity uses the MAC as unique id; Home Assistant's tracker
         # handling relies on that, so trackers keep it (sensors are prefixed).
-        client = coordinator.data.clients.get(mac)
-        known = coordinator.clients.names.get(mac)
-        device_name = (client.name if client else None) or known or name or mac
-        # Same device as the client sensors, matched by MAC (required by HA).
-        self._attr_device_info = DeviceInfo(
-            connections={(CONNECTION_NETWORK_MAC, mac)},
-            name=device_name,
-        )
         self._connected = False
         self._ip: str | None = None
-        self._hostname: str | None = known or name
+        self._hostname: str | None = coordinator.clients.names.get(mac) or name
         self._update_from_data()
+
+    @property
+    def entity_registry_enabled_default(self) -> bool:
+        """Trackers are created only for clients seen connected, so keep them on.
+
+        ScannerEntity disables trackers whose MAC no other integration knows;
+        it is a property there, so a class attribute would be ignored.
+        """
+        return True
 
     @callback
     def _update_from_data(self) -> None:

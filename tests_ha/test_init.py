@@ -55,17 +55,6 @@ async def test_setup_and_unload(
     )
     assert internet is not None
     assert hass.states.get(internet).state == "on"
-    # Trackers share the client device (MAC in connections).
-    tracker = er.async_get(hass).async_get_entity_id(
-        "device_tracker", DOMAIN, "02:00:00:00:00:01"
-    )
-    assert tracker is not None
-    tracker_entry = er.async_get(hass).async_get(tracker)
-    assert tracker_entry is not None and tracker_entry.device_id is not None
-    device = dr.async_get(hass).async_get(tracker_entry.device_id)
-    assert device is not None
-    assert (dr.CONNECTION_NETWORK_MAC, "02:00:00:00:00:01") in device.connections
-
     assert await hass.config_entries.async_unload(mock_entry.entry_id)
     await hass.async_block_till_done()
     assert mock_entry.state is ConfigEntryState.NOT_LOADED
@@ -119,10 +108,12 @@ async def test_remove_device(
 ) -> None:
     await setup_integration(hass, mock_entry)
     registry = dr.async_get(hass)
-    connected = registry.async_get_device_by_connection(
-        (dr.CONNECTION_NETWORK_MAC, "02:00:00:00:00:01"), mock_entry.entry_id
+    # Client devices come from the client sensors (or another integration);
+    # trackers no longer create them, so the test creates the device itself.
+    connected = registry.async_get_or_create(
+        config_entry_id=mock_entry.entry_id,
+        connections={(dr.CONNECTION_NETWORK_MAC, "02:00:00:00:00:01")},
     )
-    assert connected is not None
     assert not await async_remove_config_entry_device(hass, mock_entry, connected)
 
     offline = registry.async_get_or_create(
@@ -215,6 +206,12 @@ async def test_device_renamed_when_router_name_changes(
     registry = dr.async_get(hass)
     macs = [mac for mac, client in router_data.clients.items() if client.connected][:2]
     renamed, user_named = macs
+    # Client devices come from the client sensors; create them as those would.
+    for mac in macs:
+        registry.async_get_or_create(
+            config_entry_id=mock_entry.entry_id,
+            connections={(dr.CONNECTION_NETWORK_MAC, mac)},
+        )
 
     def device(mac: str) -> dr.DeviceEntry:
         entry = registry.async_get_device_by_connection(
@@ -361,10 +358,10 @@ async def test_migrate_duplicate_trackers(
     )
 
 
-async def test_tracker_has_device_and_state(
+async def test_tracker_is_enabled_with_state(
     hass: HomeAssistant, mock_entry: MockConfigEntry, mock_api: MagicMock
 ) -> None:
-    """Trackers are linked to the client device and get a state."""
+    """Trackers are enabled by default and get a state, without a device."""
     await setup_integration(hass, mock_entry)
     registry = er.async_get(hass)
     tracker = registry.async_get_entity_id(
@@ -373,7 +370,7 @@ async def test_tracker_has_device_and_state(
     assert tracker is not None
     entry = registry.async_get(tracker)
     assert entry is not None
-    assert entry.device_id is not None
+    assert entry.disabled_by is None
     assert entry.entity_category is None  # not diagnostic
     await mock_entry.runtime_data.async_refresh()
     await hass.async_block_till_done()
