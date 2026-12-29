@@ -106,7 +106,7 @@ jobs:
           unzip -l "$RUNNER_TEMP/$ZIP_NAME"
 
       - name: Upload zip and notes to release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ env.RELEASE_TAG }}
           name: ${{ env.RELEASE_TAG }}

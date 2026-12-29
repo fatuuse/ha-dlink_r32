@@ -1,20 +1,29 @@
 name: Tests
 
 on:
+  # Only main: a push to a pull-request branch is covered by pull_request.
   push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
+
+# A newer push to the same branch or pull request cancels the older run.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   pytest:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        python-version: ["3.13", "3.14"]
+        python-version: ["3.14"]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
         with:
           python-version: ${{ matrix.python-version }}
-      - run: pip install aiohttp cryptography pytest
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - run: pip install aiohttp "cryptography>=42" pytest
       - run: pytest tests -q
