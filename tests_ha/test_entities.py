@@ -44,7 +44,8 @@ async def test_traffic_rates_after_two_refreshes(
     router_data: RouterData,
 ) -> None:
     await setup_integration(hass, mock_entry)
-    assert _state(hass, "sensor", f"{ROUTER_MAC}_wan_sent") == "1000000"
+    # Stored in bytes, shown in GB (suggested unit): 1 000 000 bytes = 0.001 GB.
+    assert _state(hass, "sensor", f"{ROUTER_MAC}_wan_sent") == "0.001"
     wan = router_data.interfaces[RouterInterface.WAN]
     more = replace(wan, sent=wan.sent + 12_500_000)  # 100 Mbit more
     interfaces = {**router_data.interfaces, RouterInterface.WAN: more}
