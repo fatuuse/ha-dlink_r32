@@ -2,6 +2,35 @@
 
 ## [Unreleased]
 
+## [0.1.4] - 2026-12-29
+
+### Added
+- Discovery over SSDP (UPnP gateway from D-Link). The router is checked with GetDeviceSettings, which needs no sign-in, before the password is asked for; other D-Link routers are ignored. A known router found at a new address gets the new address, keeping https:// and port.
+- Home Assistant tests for router, traffic and client sensors, tracker attributes and discovery; the Tests HA workflow reports coverage.
+
+### Changed
+- CI actions on Node 24: actions/setup-python v6, github/codeql-action v4, softprops/action-gh-release v3 (actions/checkout was already v6).
+- README troubleshooting: router clock offset and the short unavailability when entities are enabled. The presence example waits 5 instead of 10 minutes, as "Consider home" already waits first.
+
+### Fixed
+- Restart showed "restart failed" when the router dropped the connection before answering (it was restarting). A connection error or timeout after the request now counts as done; a real refusal from the router is still an error.
+- "Internet connected since" became unknown after the first refresh: since 0.0.8 uptime is fetched every 5 minutes, and the refreshes in between dropped the value. It is now kept while the WAN is connected.
+
+## [0.1.3] - 2026-12-28
+
+### Changed
+- CI: mypy runs in the Home Assistant test workflow, so Home Assistant is installed once per push instead of twice; the quality workflow only runs ruff.
+
+## [0.1.2] - 2026-12-28
+
+### Fixed
+- Device registry calls deprecated in Home Assistant 2026.8 (`async_get_device` with connections, `DeviceEntry.config_entries`) replaced by `async_get_device_by_connection` scoped to the config entry. Stops the warnings; they would have stopped working in 2027.8 and 2027.10.
+
+### Changed
+- Requires Home Assistant 2026.8 or later (hacs.json).
+- CI: quality, tests, Home Assistant tests and hassfest run on pushes to main and on pull requests only (no double runs for pull-request branches or tags), newer runs cancel older ones on the same branch, and pip downloads are cached.
+- README: badges (Home Assistant version, release, HACS, tests, installations), an "Add to HACS" button under Installation, and the refresh intervals of 0.0.8.
+
 ## [0.1.1] - 2026-12-27
 
 ### Added

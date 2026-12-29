@@ -39,6 +39,20 @@
           "password": "Lösenordet till routerns webbgränssnitt.",
           "verify_ssl": "Används bara med https://. Stäng av för routerns egna självsignerade certifikat."
         }
+      },
+      "discovery_confirm": {
+        "title": "D-Link {model} hittad",
+        "description": "En D-Link {model} hittades på {host}. Ange routerns administratörsnamn och lösenord.",
+        "data": {
+          "username": "Användarnamn",
+          "password": "Lösenord",
+          "verify_ssl": "Verifiera SSL-certifikat"
+        },
+        "data_description": {
+          "username": "Oftast Admin.",
+          "password": "Lösenordet till routerns webbsida.",
+          "verify_ssl": "Används bara med https://."
+        }
       }
     },
     "error": {
@@ -57,8 +71,10 @@
       "already_configured": "Routern är redan konfigurerad.",
       "reauth_successful": "Inloggningen är uppdaterad.",
       "reconfigure_successful": "Anslutningen är uppdaterad.",
-      "unique_id_mismatch": "Det här är en annan router."
-    }
+      "unique_id_mismatch": "Det här är en annan router.",
+      "not_supported": "Den hittade enheten är inte en D-Link R32 som stöds."
+    },
+    "flow_title": "{model} ({host})"
   },
   "options": {
     "step": {

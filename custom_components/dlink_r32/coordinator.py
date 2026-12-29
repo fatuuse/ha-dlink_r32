@@ -43,6 +43,7 @@ from .const import (
 from .hnap import (
     DEBUG_CALLS,
     HnapActionError,
+    HnapConnectionError,
     HnapError,
     HnapLockedError,
     HnapLoginRejectedError,
@@ -213,16 +214,12 @@ class DlinkR32Coordinator(DataUpdateCoordinator[RouterData]):
         registry = dr.async_get(self.hass)
         entry_id = self.config_entry.entry_id
         for mac in changed:
-            device = registry.async_get_device(
-                connections={(CONNECTION_NETWORK_MAC, mac)}
+            # Scoped to this entry: connections are unique per config entry only.
+            device = registry.async_get_device_by_connection(
+                (CONNECTION_NETWORK_MAC, mac), entry_id
             )
             name = self.clients.names[mac]
-            if (
-                device is None
-                or entry_id not in device.config_entries
-                or device.name_by_user
-                or device.name == name
-            ):
+            if device is None or device.name_by_user or device.name == name:
                 continue
             registry.async_update_device(device.id, name=name)
             _LOGGER.debug("Client device renamed after a name change in the router")
@@ -298,9 +295,15 @@ class DlinkR32Coordinator(DataUpdateCoordinator[RouterData]):
         )
 
     async def async_reboot(self) -> None:
-        """Reboot the router."""
+        """Reboot the router.
+
+        The router often drops the connection before it has answered, so a
+        connection error or timeout after the request was sent counts as done.
+        """
         try:
             await self.api.async_reboot()
+        except HnapConnectionError:
+            _LOGGER.debug("No answer to Reboot; the router is most likely restarting")
         except HnapError as err:
             raise HomeAssistantError(
                 translation_domain=DOMAIN,

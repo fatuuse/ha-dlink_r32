@@ -1,19 +1,28 @@
 name: Quality
 
 on:
+  # Only main: a push to a pull-request branch is covered by pull_request.
   push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
+
+# A newer push to the same branch or pull request cancels the older run.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   lint:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
         with:
-          python-version: "3.13"
-      - run: pip install ruff mypy cryptography
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      # mypy runs in "Tests HA", where Home Assistant is installed anyway.
+      - run: pip install ruff
       - run: ruff check .
       - run: ruff format --check .
-      - run: mypy

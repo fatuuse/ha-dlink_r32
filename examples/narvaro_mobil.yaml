@@ -1,6 +1,7 @@
 # Notis när en mobil kommer hem eller lämnar (Wi-Fi-närvaro via routern).
 # Byt device_tracker.min_mobil mot din spårare. En mobil som sover kan tappa
-# Wi-Fi en stund, därför fördröjningen på 10 minuter vid "borta".
+# Wi-Fi en stund. Integrationens "Räkna som hemma" (standard 180 s) väntar
+# redan innan spåraren blir "borta"; fördröjningen här kommer ovanpå den.
 alias: "Router: mobil hemma/borta"
 triggers:
   - trigger: state
@@ -9,7 +10,7 @@ triggers:
   - trigger: state
     entity_id: device_tracker.min_mobil
     to: "not_home"
-    for: "00:10:00"
+    for: "00:05:00"
 actions:
   - action: notify.notify
     data:

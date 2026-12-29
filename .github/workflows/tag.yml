@@ -41,3 +41,26 @@ jobs:
       tag: ${{ needs.tag.outputs.tag }}
     permissions:
       contents: write
+
+  # Keep the newest releases only. Older tags (and their releases) are removed,
+  # so HACS does not offer versions that have no release zip.
+  prune:
+    needs: release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      KEEP: "5"
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - name: Remove old tags and releases
+        run: |
+          git fetch --tags --force
+          git tag -l 'v*' --sort=-v:refname | tail -n +$((KEEP + 1)) | while read -r tag; do
+            echo "Removing $tag"
+            gh release delete "$tag" --yes 2>/dev/null || true
+            gh api -X DELETE "repos/${GITHUB_REPOSITORY}/git/refs/tags/${tag}" || true
+          done

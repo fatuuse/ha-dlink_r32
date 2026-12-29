@@ -337,6 +337,23 @@ def check_api_body(text: str) -> None:
         raise HnapParseError("Response is not XML")
 
 
+def replace_address(host: str, address: str) -> str:
+    """``host`` with its address swapped for ``address`` (scheme and port kept).
+
+    Used when discovery finds a configured router at a new IP address, so an
+    https:// setup is not downgraded to plain http.
+    """
+    parts = urlsplit(normalize_host(host))
+    try:
+        new = str(ipaddress.ip_address(address))  # bare IPv4 or IPv6
+    except ValueError:
+        new = urlsplit(normalize_host(address)).hostname or address
+    netloc = f"[{new}]" if ":" in new else new
+    if parts.port is not None:
+        netloc = f"{netloc}:{parts.port}"
+    return f"{parts.scheme}://{netloc}"
+
+
 def build_url(host: str) -> str:
     """Return the API endpoint for a host or URL (validated)."""
     return f"{normalize_host(host)}/{ENDPOINT}"
@@ -785,12 +802,9 @@ def parse_router_data(
         previous is not None
         and _find(root, f"{ACTION_INTERNET_UPTIME}Response") is None
     ):
-        # Uptime not fetched this time: keep the address and connected-since.
-        wan = replace(
-            wan,
-            ip=previous.wan.ip,
-            connected_since=previous.wan.connected_since if wan.connected else None,
-        )
+        # Uptime not fetched this time: keep the address; connected-since is
+        # carried over in enrich() (it is computed there, not parsed).
+        wan = replace(wan, ip=previous.wan.ip, uptime_fetched=False)
     return RouterData(
         device=device,
         clients=clients,

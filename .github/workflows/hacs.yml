@@ -1,0 +1,22 @@
+name: HACS validation
+
+# The official HACS action: checks that the repository meets the HACS requirements
+# (hacs.json, manifest, brand files, info in README, releases).
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  hacs:
+    name: HACS
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: HACS validation
+        uses: hacs/action@main
+        with:
+          category: integration

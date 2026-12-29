@@ -1,5 +1,11 @@
 # D-Link R32 för Home Assistant
 
+[![Home Assistant](https://img.shields.io/badge/Home%20Assistant-2026.8+-blue?logo=home-assistant)](https://www.home-assistant.io/)
+[![Release](https://img.shields.io/github/v/release/fatuuse/ha-dlink_r32)](https://github.com/fatuuse/ha-dlink_r32/releases)
+[![HACS](https://img.shields.io/badge/HACS-Custom-orange.svg)](https://hacs.xyz)
+[![Tester och kontroller](https://img.shields.io/github/check-runs/fatuuse/ha-dlink_r32/main?label=tester)](https://github.com/fatuuse/ha-dlink_r32/actions)
+[![Installationer](https://img.shields.io/badge/dynamic/json?label=installationer&query=%24.dlink_r32.total&url=https%3A%2F%2Fanalytics.home-assistant.io%2Fcustom_integrations.json)](https://analytics.home-assistant.io/custom_integrations.json)
+
 > **Inofficiell integration.** Den använder routerns lokala API (`/DHMAPI/`), samma som webbgränssnittet. D-Link har inte dokumenterat det, så stödet är inte verifierat på alla firmwareversioner.
 
 Lokal integration (ingen moln) för D-Link EAGLE PRO AI R32.
@@ -17,9 +23,13 @@ Lokal integration (ingen moln) för D-Link EAGLE PRO AI R32.
 Integrationens ikon ligger i `custom_components/dlink_r32/brand/` och visas från Home Assistant 2026.3.
 
 ## Installation
+Kräver Home Assistant 2026.8 eller senare.
+
+[![Lägg till i HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=fatuuse&repository=ha-dlink_r32&category=integration)
+
 1. HACS → Integrationer → ⋮ → Anpassade arkiv → `https://github.com/fatuuse/ha-dlink_r32` (Integration).
 2. Installera **D-Link R32** och starta om Home Assistant.
-3. Inställningar → Enheter och tjänster → Lägg till integration → **D-Link R32**.
+3. Inställningar → Enheter och tjänster. Routern hittas ofta automatiskt (UPnP) och visas under *Hittade*; annars Lägg till integration → **D-Link R32**.
 4. Ange routerns IP (t.ex. `192.168.0.1`), användarnamn (oftast `Admin`) och lösenord.
    Använder du `https://`, stäng av **Verifiera SSL-certifikat**, eftersom routern har ett självsignerat certifikat.
 
@@ -31,7 +41,7 @@ Allt hämtas med ett anrop (`GetMultipleResults`) var 30:e sekund. Hastigheten i
 
 Under samma inställningar finns **Räkna som hemma** (standard 180 s, 0–1800): så länge räknas en klient som hemma efter att den kopplats bort, så att mobiler som sover inte hoppar mellan hemma och borta. **Lägg till klienter utan namn** (standard på) kan stängas av så att namnlösa klienter, till exempel gästenheter med slumpad MAC-adress, inte får några entiteter.
 
-Routerns egen information (modell, firmware) hämtas bara en gång i timmen, eftersom svaret är stort.
+Allt hämtas inte varje gång: WAN-status, klienter och trafik vid varje uppdatering, upptid och WAN-adress var 5:e minut, och routerns egen information (modell, firmware, vilka anrop den stöder) var 72:a timme, vid start och efter ett avbrott. Allt ligger i samma anrop.
 
 Spårare och sensorer per enhet skapas första gången en klient är ansluten. Klienter som bara finns i routerns historik får inga entiteter. Frånkopplade enheter kan tas bort under enhetens meny (⋮ → Ta bort); de kommer tillbaka om de ansluter igen.
 
@@ -73,6 +83,8 @@ Integrationen använder paketet `cryptography` för AES-krypteringen som routern
 
 ## Felsökning
 - **Inloggningen nekas fast lösenordet är rätt:** kontrollera att Home Assistants klocka går rätt. Tiden ingår i inloggningens signatur, och routern skickar ingen egen tid som integrationen kan jämföra med.
+- **"Senast sedd" ligger en timme fel:** routerns klocka går fel (vissa firmwareversioner lägger på sommartid i Europe/Stockholm även på vintern). Integrationen mäter skillnaden och rättar den; debugloggen visar `Router LastSeen times are … ahead`. Rätta gärna tiden i routern om det går.
+- **Alla entiteter blir otillgängliga en sekund:** integrationen laddas om, t.ex. ungefär 30 sekunder efter att du slagit på en entitet som var avstängd. Det är normalt.
 - **Debugrapport:** Konfigurera → Skapa debugrapport. Filen sparas i config-mappen.
 - **Debugloggning:**
   ```yaml

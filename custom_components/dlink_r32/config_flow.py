@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Mapping
 from typing import Any
+from urllib.parse import urlsplit
 
 import voluptuous as vol
 from homeassistant.config_entries import (
@@ -29,6 +30,7 @@ from homeassistant.helpers.selector import (
     TextSelectorConfig,
     TextSelectorType,
 )
+from homeassistant.helpers.service_info.ssdp import SsdpServiceInfo
 
 from .api import DlinkR32Api
 from .const import (
@@ -60,6 +62,7 @@ from .hnap import (
     HnapRouterBusyError,
     normalize_host,
     parse_device_settings,
+    replace_address,
 )
 from .models import DeviceSettings
 
@@ -146,6 +149,9 @@ class DlinkR32ConfigFlow(ConfigFlow, domain=DOMAIN):
     VERSION = 1
     MINOR_VERSION = 4
 
+    _discovered_host: str
+    _discovered_model: str
+
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
@@ -191,6 +197,70 @@ class DlinkR32ConfigFlow(ConfigFlow, domain=DOMAIN):
                     vol.Required(CONF_PASSWORD): PASSWORD_SELECTOR,
                 }
             ),
+            errors=errors,
+        )
+
+    async def async_step_ssdp(
+        self, discovery_info: SsdpServiceInfo
+    ) -> ConfigFlowResult:
+        """A D-Link router announced itself over UPnP; check that it is an R32."""
+        address = urlsplit(discovery_info.ssdp_location or "").hostname
+        if not address:
+            return self.async_abort(reason="not_supported")
+        api = DlinkR32Api(
+            async_get_clientsession(self.hass), address, "", "", timeout=REQUEST_TIMEOUT
+        )
+        try:
+            device = await api.async_probe_device()
+        except HnapError as err:
+            _LOGGER.debug("Discovered router did not answer as an R32: %s", err)
+            return self.async_abort(reason="not_supported")
+        if not device.mac or not (device.model or "").upper().startswith("R32"):
+            return self.async_abort(reason="not_supported")
+        await self.async_set_unique_id(device.mac)
+        for entry in self._async_current_entries(include_ignore=False):
+            if entry.unique_id == device.mac:
+                # Known router at a new address: keep scheme and port.
+                new_host = replace_address(entry.data[CONF_HOST], address)
+                if new_host != normalize_host(entry.data[CONF_HOST]):
+                    self.hass.config_entries.async_update_entry(
+                        entry, data={**entry.data, CONF_HOST: new_host}
+                    )
+                    self.hass.config_entries.async_schedule_reload(entry.entry_id)
+                return self.async_abort(reason="already_configured")
+        self._abort_if_unique_id_configured()
+        self._discovered_host = address
+        self._discovered_model = device.model or "R32"
+        self.context["title_placeholders"] = {
+            "model": self._discovered_model,
+            "host": address,
+        }
+        return await self.async_step_discovery_confirm()
+
+    async def async_step_discovery_confirm(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Ask for the credentials of a discovered router."""
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            data = {**user_input, CONF_HOST: self._discovered_host}
+            device, errors = await _async_validate(self.hass, data)
+            if device is not None:
+                title = f"D-Link {device.model}" if device.model else DEFAULT_TITLE
+                return self.async_create_entry(title=title, data=data)
+        return self.async_show_form(
+            step_id="discovery_confirm",
+            data_schema=vol.Schema(
+                {
+                    vol.Required(CONF_USERNAME, default=DEFAULT_USERNAME): str,
+                    vol.Required(CONF_PASSWORD): PASSWORD_SELECTOR,
+                    vol.Required(CONF_VERIFY_SSL, default=DEFAULT_VERIFY_SSL): bool,
+                }
+            ),
+            description_placeholders={
+                "model": self._discovered_model,
+                "host": self._discovered_host,
+            },
             errors=errors,
         )
 

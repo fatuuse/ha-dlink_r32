@@ -123,6 +123,18 @@ class FakeRouter:
             )
             self.session_valid = ok
             return FakeResponse(_result(action, "success" if ok else "FAILED"))
+        if action == hnap.ACTION_DEVICE_SETTINGS and not self.session_valid:
+            # Like the router: device settings are readable before sign-in.
+            assert self._auth_ok(hnap.NO_LOGIN_KEY, action, headers)
+            assert headers["API-CONTENT"] == "null"
+            return FakeResponse(
+                _result(
+                    action,
+                    "OK",
+                    "<ModelName>R32</ModelName>"
+                    "<DeviceMACAddress>02:00:00:AA:BB:01</DeviceMACAddress>",
+                )
+            )
         if self.login_pages:
             self.login_pages -= 1
             self.session_valid = False
@@ -398,3 +410,12 @@ def test_broken_batch_answer_keeps_batching() -> None:
     else:
         raise AssertionError("expected HnapParseError")
     assert api.multiple_supported
+
+
+def test_probe_device_without_login() -> None:
+    """Discovery reads the model before any sign-in."""
+    router = FakeRouter()
+    device = asyncio.run(_api(router).async_probe_device())
+    assert device.model == "R32"
+    assert device.mac == "02:00:00:aa:bb:01"
+    assert router.actions == [hnap.ACTION_DEVICE_SETTINGS]
