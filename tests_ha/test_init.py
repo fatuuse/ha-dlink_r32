@@ -119,8 +119,8 @@ async def test_remove_device(
 ) -> None:
     await setup_integration(hass, mock_entry)
     registry = dr.async_get(hass)
-    connected = registry.async_get_device(
-        connections={(dr.CONNECTION_NETWORK_MAC, "02:00:00:00:00:01")}
+    connected = registry.async_get_device_by_connection(
+        (dr.CONNECTION_NETWORK_MAC, "02:00:00:00:00:01"), mock_entry.entry_id
     )
     assert connected is not None
     assert not await async_remove_config_entry_device(hass, mock_entry, connected)
@@ -131,7 +131,9 @@ async def test_remove_device(
     )
     assert await async_remove_config_entry_device(hass, mock_entry, offline)
 
-    router = registry.async_get_device(identifiers={(DOMAIN, ROUTER_MAC)})
+    router = registry.async_get_device_by_identifier(
+        (DOMAIN, ROUTER_MAC), mock_entry.entry_id
+    )
     assert router is not None
     assert not await async_remove_config_entry_device(hass, mock_entry, router)
 
@@ -215,8 +217,8 @@ async def test_device_renamed_when_router_name_changes(
     renamed, user_named = macs
 
     def device(mac: str) -> dr.DeviceEntry:
-        entry = registry.async_get_device(
-            connections={(dr.CONNECTION_NETWORK_MAC, mac)}
+        entry = registry.async_get_device_by_connection(
+            (dr.CONNECTION_NETWORK_MAC, mac), mock_entry.entry_id
         )
         assert entry is not None
         return entry
@@ -317,8 +319,8 @@ async def test_unnamed_client_skipped_when_track_unknown_off(
     await hass.async_block_till_done()
     assert len(_entities(hass, entry, "device_tracker")) == before + 1
     assert (
-        dr.async_get(hass).async_get_device(
-            connections={(dr.CONNECTION_NETWORK_MAC, unnamed.mac)}
+        dr.async_get(hass).async_get_device_by_connection(
+            (dr.CONNECTION_NETWORK_MAC, unnamed.mac), entry.entry_id
         )
         is None
     )

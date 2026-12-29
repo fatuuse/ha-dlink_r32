@@ -64,6 +64,7 @@ def mock_api(router_data: RouterData) -> Generator[MagicMock]:
         api.configuration_url = "http://192.168.0.1/"
         api.multiple_supported = True
         api.unsupported_actions = frozenset()
+        api.supported_actions = frozenset({"Reboot", "GetClientInfov2"})
         api.content_mismatches = 0
         yield api
 

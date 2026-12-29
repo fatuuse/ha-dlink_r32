@@ -33,11 +33,15 @@ rules:
   reauthentication-flow: done
   test-coverage:
     status: todo
-    comment: Pure modules covered, HA modules partly.
+    comment: Coverage is reported in the Tests HA workflow; done once it shows 95 % or more.
   # Gold
   diagnostics: done
+  discovery-update-info:
+    status: done
+    comment: A known router found at a new address gets the new address; scheme and port are kept.
   discovery:
-    status: todo
+    status: done
+    comment: SSDP (UPnP gateway); the router is checked with GetDeviceSettings before asking for the password.
   dynamic-devices: done
   entity-category: done
   entity-device-class: done

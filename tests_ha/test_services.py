@@ -16,6 +16,7 @@ from custom_components.dlink_r32.const import (
     SERVICE_GET_PROFILES,
     SERVICE_PAUSE_PROFILE,
 )
+from custom_components.dlink_r32.hnap import HnapActionError, HnapConnectionError
 
 from .conftest import ROUTER_MAC, setup_integration
 
@@ -128,3 +129,23 @@ async def test_restart_button_requires_admin(
         "button", "press", {"entity_id": button}, blocking=True
     )  # automation: no user
     assert mock_api.async_reboot.await_count == 2
+
+
+async def test_restart_without_answer_is_not_an_error(
+    hass: HomeAssistant, mock_entry: MockConfigEntry, mock_api: MagicMock
+) -> None:
+    """The router drops the connection while restarting: no error shown."""
+    await setup_integration(hass, mock_entry)
+    button = er.async_get(hass).async_get_entity_id(
+        "button", DOMAIN, f"{ROUTER_MAC}_reboot"
+    )
+    assert button is not None
+    mock_api.async_reboot.side_effect = HnapConnectionError("connection reset")
+    await hass.services.async_call(
+        "button", "press", {"entity_id": button}, blocking=True
+    )
+    mock_api.async_reboot.side_effect = HnapActionError("Reboot", "FAILED")
+    with pytest.raises(HomeAssistantError):
+        await hass.services.async_call(
+            "button", "press", {"entity_id": button}, blocking=True
+        )

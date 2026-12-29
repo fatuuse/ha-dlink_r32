@@ -39,6 +39,20 @@
           "password": "The password for the router web interface.",
           "verify_ssl": "Only used with https://. Turn off for the router's own self-signed certificate."
         }
+      },
+      "discovery_confirm": {
+        "title": "D-Link {model} found",
+        "description": "A D-Link {model} was found at {host}. Enter the router's admin user name and password.",
+        "data": {
+          "username": "User name",
+          "password": "Password",
+          "verify_ssl": "Verify SSL certificate"
+        },
+        "data_description": {
+          "username": "Usually Admin.",
+          "password": "The password for the router's web page.",
+          "verify_ssl": "Only used with https://."
+        }
       }
     },
     "error": {
@@ -57,8 +71,10 @@
       "already_configured": "This router is already configured.",
       "reauth_successful": "Signed in again.",
       "reconfigure_successful": "Connection updated.",
-      "unique_id_mismatch": "This is a different router."
-    }
+      "unique_id_mismatch": "This is a different router.",
+      "not_supported": "The discovered device is not a supported D-Link R32."
+    },
+    "flow_title": "{model} ({host})"
   },
   "options": {
     "step": {

@@ -148,3 +148,16 @@ def test_router_clock_offset() -> None:
     assert router_clock_offset(drift, NOW) == timedelta(0)
     assert router_clock_offset({}, NOW) == timedelta(0)
     assert correct_last_seen(clients, timedelta(0)) is clients
+
+
+def test_connected_since_kept_between_uptime_fetches() -> None:
+    """Refreshes without the uptime group keep connected-since (0.1.x bug)."""
+    first = hnap.parse_router_data(hnap.parse_xml(fixture("multiple.xml")), UTC)
+    enriched = enrich(first, None, NOW, 30)
+    assert enriched.wan.connected_since is not None
+    fast = replace(first, wan=replace(first.wan, uptime=None, uptime_fetched=False))
+    later = enrich(fast, enriched, NOW + timedelta(seconds=30), 30)
+    assert later.wan.connected_since == enriched.wan.connected_since
+    # WAN down in a fast refresh: cleared.
+    down = replace(fast, wan=replace(fast.wan, connected=False))
+    assert enrich(down, enriched, NOW, 30).wan.connected_since is None

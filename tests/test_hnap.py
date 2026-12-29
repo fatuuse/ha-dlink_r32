@@ -304,3 +304,12 @@ def test_poll_groups_cover_poll_calls() -> None:
     assert hnap.POLL_GROUP_INTERVALS[hnap.PollGroup.FAST] == 0
     assert hnap.POLL_GROUP_INTERVALS[hnap.PollGroup.UPTIME] == 300
     assert hnap.POLL_GROUP_INTERVALS[hnap.PollGroup.DEVICE] == 72 * 3600
+
+
+def test_replace_address_keeps_scheme_and_port() -> None:
+    assert hnap.replace_address("192.168.0.1", "192.168.0.2") == "http://192.168.0.2"
+    assert (
+        hnap.replace_address("https://192.168.0.1:8443", "192.168.0.2")
+        == "https://192.168.0.2:8443"
+    )
+    assert hnap.replace_address("http://router.local", "fe80::1") == "http://[fe80::1]"

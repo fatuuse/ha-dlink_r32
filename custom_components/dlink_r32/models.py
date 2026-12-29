@@ -65,6 +65,8 @@ class WanInfo:
     ip: str | None
     uptime: int | None = None
     connected_since: datetime | None = None
+    # False when the uptime group was not fetched in this refresh.
+    uptime_fetched: bool = True
 
 
 @dataclass(frozen=True, slots=True)

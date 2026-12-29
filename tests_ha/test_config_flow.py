@@ -8,6 +8,7 @@ from homeassistant import config_entries
 from homeassistant.const import CONF_PASSWORD
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.helpers.service_info.ssdp import SsdpServiceInfo
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.dlink_r32.const import CONF_SCAN_INTERVAL, DOMAIN
@@ -163,3 +164,75 @@ async def test_options_debug_report(
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "debug_written"
     assert mock_api.async_raw.await_count > 0
+
+
+def _ssdp(location: str = "http://192.168.0.1:5000/rootDesc.xml") -> SsdpServiceInfo:
+    return SsdpServiceInfo(
+        ssdp_usn="uuid:test::urn:schemas-upnp-org:device:InternetGatewayDevice:1",
+        ssdp_st="urn:schemas-upnp-org:device:InternetGatewayDevice:1",
+        ssdp_location=location,
+        upnp={"manufacturer": "D-Link", "modelName": "R32"},
+    )
+
+
+async def test_ssdp_discovery_creates_entry(hass: HomeAssistant) -> None:
+    with patch(FLOW_API) as api_cls:
+        api_cls.return_value.async_probe_device = AsyncMock(return_value=DEVICE)
+        result = await hass.config_entries.flow.async_init(
+            DOMAIN, context={"source": config_entries.SOURCE_SSDP}, data=_ssdp()
+        )
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "discovery_confirm"
+    with (
+        patch(FLOW_API) as api_cls,
+        patch(FLOW_PARSE, return_value=DEVICE),
+        patch(SETUP, return_value=True),
+    ):
+        _ok_api(api_cls)
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"],
+            {"username": "Admin", "password": "testpass", "verify_ssl": True},
+        )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["data"]["host"] == "192.168.0.1"
+    assert result["result"].unique_id == ROUTER_MAC
+
+
+async def test_ssdp_other_router_aborts(hass: HomeAssistant) -> None:
+    other = DeviceSettings("DIR-X1860", "1.00", "A1", "Other", "02:00:00:aa:bb:99")
+    with patch(FLOW_API) as api_cls:
+        api_cls.return_value.async_probe_device = AsyncMock(return_value=other)
+        result = await hass.config_entries.flow.async_init(
+            DOMAIN, context={"source": config_entries.SOURCE_SSDP}, data=_ssdp()
+        )
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "not_supported"
+    with patch(FLOW_API) as api_cls:
+        api_cls.return_value.async_probe_device = AsyncMock(
+            side_effect=HnapConnectionError("refused")
+        )
+        result = await hass.config_entries.flow.async_init(
+            DOMAIN, context={"source": config_entries.SOURCE_SSDP}, data=_ssdp()
+        )
+    assert result["reason"] == "not_supported"
+
+
+async def test_ssdp_updates_address_of_known_router(
+    hass: HomeAssistant, mock_entry: MockConfigEntry
+) -> None:
+    hass.config_entries.async_update_entry(
+        mock_entry, data={**mock_entry.data, "host": "https://192.168.0.1:8443"}
+    )
+    with (
+        patch(FLOW_API) as api_cls,
+        patch("homeassistant.config_entries.ConfigEntries.async_schedule_reload"),
+    ):
+        api_cls.return_value.async_probe_device = AsyncMock(return_value=DEVICE)
+        result = await hass.config_entries.flow.async_init(
+            DOMAIN,
+            context={"source": config_entries.SOURCE_SSDP},
+            data=_ssdp("http://192.168.0.7:5000/rootDesc.xml"),
+        )
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "already_configured"
+    assert mock_entry.data["host"] == "https://192.168.0.7:8443"

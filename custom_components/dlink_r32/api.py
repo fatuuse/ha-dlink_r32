@@ -17,6 +17,7 @@ from .hnap import (
     ACTION_MULTIPLE,
     ACTION_PROFILES,
     ACTION_REBOOT,
+    DEVICE_CALL,
     MAX_RESPONSE_BYTES,
     NO_CONTENT_ACTIONS,
     NO_LOGIN_KEY,
@@ -50,13 +51,14 @@ from .hnap import (
     lock_remaining,
     login_call,
     login_request_call,
+    parse_device_settings,
     parse_login_challenge,
     parse_profiles,
     parse_router_data,
     parse_xml,
     pause_profile_call,
 )
-from .models import ParentalProfile, RouterData
+from .models import DeviceSettings, ParentalProfile, RouterData
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -294,6 +296,18 @@ class DlinkR32Api:
                 # groups again on the next refresh.
                 self._fetched.clear()
                 raise
+
+    async def async_probe_device(self) -> DeviceSettings:
+        """GetDeviceSettings without signing in (the router allows it).
+
+        Used by discovery to check that a router is an R32 before asking for
+        the password.
+        """
+        envelope = build_envelope(DEVICE_CALL)
+        text, _ = await self._post(ACTION_DEVICE_SETTINGS, envelope, NULL_CONTENT)
+        root = parse_xml(text)
+        check_action(root, ACTION_DEVICE_SETTINGS)
+        return parse_device_settings(root)
 
     async def async_login(self) -> None:
         """Sign in (validates credentials)."""
