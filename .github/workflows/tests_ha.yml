@@ -32,7 +32,9 @@ jobs:
           cache: pip
           cache-dependency-path: pyproject.toml
       # One Home Assistant install for both: mypy gets the real HA and aiohttp types.
-      - run: pip install pytest-homeassistant-custom-component mypy "cryptography>=42"
+      # habluetooth 10 removed recover_adapter, which the HA test harness patches.
+      # Keep it below 10 until the harness supports it (verify in CI).
+      - run: pip install pytest-homeassistant-custom-component mypy "cryptography>=42" "habluetooth<10"
       - name: mypy (strict)
         run: mypy
       # Coverage of the integration (quality scale rule test-coverage: 95 %).
