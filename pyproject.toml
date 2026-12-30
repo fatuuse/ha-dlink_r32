@@ -5,7 +5,7 @@ description = "Home Assistant custom integration for the D-Link R32 router"
 requires-python = ">=3.14"
 
 [dependency-groups]
-test = ["aiohttp", "cryptography>=42", "pytest", "ruff", "mypy"]
+test = ["aiohttp", "cryptography>=42", "pytest", "pytest-cov", "ruff", "mypy"]
 test-ha = ["pytest-homeassistant-custom-component"]
 
 [tool.ruff]
