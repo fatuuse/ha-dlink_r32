@@ -1,66 +1,87 @@
 name: Tag
 
+# Creates the tag v<version> from custom_components/<domain>/manifest.json when the version
+# is new, then calls release.yml to build the zip and publish the release.
+# (A tag or release made with GITHUB_TOKEN does not start other workflows by itself.)
+
 on:
   push:
     branches: [main]
     paths:
-      - custom_components/dlink_r32/manifest.json
+      - "custom_components/*/manifest.json"
+  workflow_dispatch:
 
-permissions:
-  contents: write
+permissions: {}
 
 jobs:
   tag:
+    name: Tag from manifest version
     runs-on: ubuntu-latest
+    permissions:
+      # Push the new tag
+      contents: write
     outputs:
-      tag: ${{ steps.tag.outputs.tag }}
-      created: ${{ steps.tag.outputs.created }}
+      tag: ${{ steps.version.outputs.tag }}
+      created: ${{ steps.create.outputs.created }}
     steps:
-      - uses: actions/checkout@v6
-      - name: Create tag from manifest version
-        id: tag
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Read version from manifest
+        id: version
         run: |
-          VERSION=$(python3 -c "import json;print(json.load(open('custom_components/dlink_r32/manifest.json'))['version'])")
-          echo "tag=v$VERSION" >> "$GITHUB_OUTPUT"
-          if git ls-remote --tags origin "refs/tags/v$VERSION" | grep -q .; then
-            echo "Tag v$VERSION exists"
+          python3 - <<'PY'
+          import glob
+          import json
+          import os
+          import re
+          import sys
+
+          manifests = glob.glob("custom_components/*/manifest.json")
+          if len(manifests) != 1:
+              print(f"Expected exactly 1 manifest.json, found: {manifests}", file=sys.stderr)
+              sys.exit(1)
+
+          with open(manifests[0], encoding="utf-8") as f:
+              version = str(json.load(f).get("version", "")).lstrip("v")
+
+          if not re.fullmatch(r"\d+\.\d+\.\d+", version):
+              print(f"Version must be major.minor.patch, got: {version!r}", file=sys.stderr)
+              sys.exit(1)
+
+          print(f"Manifest version: {version}")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"tag=v{version}\n")
+          PY
+
+      - name: Create tag if it does not exist
+        id: create
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+          # The checkout keeps no credentials: the token is given to this push only
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
+            echo "Tag $TAG already exists, nothing to do."
             echo "created=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          git tag "v$VERSION"
-          git push origin "v$VERSION"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "$TAG" -m "Release $TAG"
+          git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "refs/tags/$TAG"
+          echo "Created tag $TAG"
           echo "created=true" >> "$GITHUB_OUTPUT"
 
-  # A tag pushed with GITHUB_TOKEN does not start other workflows,
-  # so the release workflow is called directly.
   release:
+    name: Build and publish release
     needs: tag
     if: needs.tag.outputs.created == 'true'
+    permissions:
+      contents: write
     uses: ./.github/workflows/release.yml
     with:
       tag: ${{ needs.tag.outputs.tag }}
-    permissions:
-      contents: write
-
-  # Keep the newest releases only. Older tags (and their releases) are removed,
-  # so HACS does not offer versions that have no release zip.
-  prune:
-    needs: release
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    env:
-      KEEP: "5"
-      GH_TOKEN: ${{ github.token }}
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          fetch-depth: 0
-      - name: Remove old tags and releases
-        run: |
-          git fetch --tags --force
-          git tag -l 'v*' --sort=-v:refname | tail -n +$((KEEP + 1)) | while read -r tag; do
-            echo "Removing $tag"
-            gh release delete "$tag" --yes 2>/dev/null || true
-            gh api -X DELETE "repos/${GITHUB_REPOSITORY}/git/refs/tags/${tag}" || true
-          done
