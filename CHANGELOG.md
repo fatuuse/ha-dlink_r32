@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Changed
+- Pausing or resuming a profile reads the profile back from the router and raises an error if the state did not change.
+- Trackers no longer set a device of their own: Home Assistant ignores that for device trackers. A client gets a device from its client sensors (or another integration), and the tracker joins that device.
+
+### Fixed
+- Device trackers were disabled by default in newer Home Assistant versions, so they had no state. They are enabled again.
+- CI: the Tests HA workflow pins habluetooth below 10, which removed a function the Home Assistant test harness uses; all Tests HA tests failed at setup.
+
 ## [0.1.4] - 2026-12-29
 
 ### Added

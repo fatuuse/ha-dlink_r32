@@ -212,6 +212,9 @@
     "pause_failed": {
       "message": "Kunde inte ändra pausen av internet: {error}"
     },
+    "pause_not_applied": {
+      "message": "Routern ändrade inte pausen av internet för {profile}. Kontrollera profilen i routern."
+    },
     "no_loaded_entry": {
       "message": "Ingen laddad D-Link R32-router hittades."
     },
