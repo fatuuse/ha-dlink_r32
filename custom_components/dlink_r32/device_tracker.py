@@ -61,7 +61,7 @@ class DlinkR32ClientTracker(CoordinatorEntity[DlinkR32Coordinator], ScannerEntit
     """A client seen by the router."""
 
     _attr_has_entity_name = True
-    # The tracker is the device's main entity and takes the device name.
+    # No own name: the entity takes the name of the device it is linked to.
     _attr_name = None
     # ScannerEntity is a diagnostic entity by default; presence belongs with
     # the sensors on the device page.

@@ -212,6 +212,9 @@
     "pause_failed": {
       "message": "Could not change internet pause: {error}"
     },
+    "pause_not_applied": {
+      "message": "The router did not change the internet pause for {profile}. Check the profile in the router."
+    },
     "no_loaded_entry": {
       "message": "No loaded D-Link R32 router was found."
     },

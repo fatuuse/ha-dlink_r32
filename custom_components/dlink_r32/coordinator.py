@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
 from dataclasses import replace
@@ -60,6 +61,9 @@ _LOGGER = logging.getLogger(__name__)
 
 # Refreshes in a row with an unsupported answer before a repair issue is raised.
 UNSUPPORTED_ISSUE_AFTER: Final = 3
+# A pause change is read back from the router this many times, this far apart.
+PAUSE_VERIFY_ATTEMPTS: Final = 3
+PAUSE_VERIFY_DELAY: Final = 2.0
 
 type DlinkR32ConfigEntry = ConfigEntry[DlinkR32Coordinator]
 
@@ -275,9 +279,31 @@ class DlinkR32Coordinator(DataUpdateCoordinator[RouterData]):
                 translation_key="pause_failed",
                 translation_placeholders={"error": str(err)},
             ) from err
-        _LOGGER.debug("Profile internet pause set to %s", paused)
+        _LOGGER.debug("Profile internet pause requested: %s", paused)
+        applied = await self._async_verify_pause(match.uuid, paused)
+        if applied is None:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="pause_not_applied",
+                translation_placeholders={"profile": match.name},
+            )
         await self.async_request_refresh()
-        return match
+        return applied
+
+    async def _async_verify_pause(
+        self, uuid: str, paused: bool
+    ) -> ParentalProfile | None:
+        """Read the profile back until the router reports the requested state."""
+        for _ in range(PAUSE_VERIFY_ATTEMPTS):
+            await asyncio.sleep(PAUSE_VERIFY_DELAY)
+            current = next(
+                (item for item in await self.async_get_profiles() if item.uuid == uuid),
+                None,
+            )
+            if current is not None and current.blocked == paused:
+                return current
+        _LOGGER.debug("Router did not report the requested pause state")
+        return None
 
     def _set_unsupported_issue(self, active: bool) -> None:
         issue_id = f"{ISSUE_UNSUPPORTED_FIRMWARE}_{self.config_entry.entry_id}"

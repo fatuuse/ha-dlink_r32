@@ -49,7 +49,7 @@ Spårare och sensorer per enhet skapas första gången en klient är ansluten. K
 - `dlink_r32.pause_profile`: `profile` (namn som i routern, eller UUID) och `paused` (true pausar, false återupptar). Kräver admin om den anropas av en användare; automationer och skript får alltid anropa den.
 - `dlink_r32.get_profiles`: returnerar profilerna (namn, UUID, blockerad, antal enheter).
 
-Pausningen använder samma anrop som routerns webbgränssnitt, men är inte provad mot en riktig router än.
+Pausningen använder samma anrop som routerns webbgränssnitt. Den testades mot en D-Link R32 (firmware 1.11.02): profilen bytte läge i routern. Efter ändringen läser integrationen profilen igen, och tjänsten felar om routern inte visar det begärda läget.
 
 ## Exempel
 I mappen `examples/`:
