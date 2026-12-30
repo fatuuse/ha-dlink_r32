@@ -29,7 +29,7 @@ jobs:
       - name: Run pytest with coverage
         run: >-
           uv run pytest tests
-          --cov=custom_components/vklass_guardian
+          --cov=custom_components/dlink_r32
           --cov-report=term-missing
 
   pytest-ha:
@@ -54,7 +54,7 @@ jobs:
         # pytest-cov comes with pytest-homeassistant-custom-component
         run: >-
           uv run pytest tests_ha
-          --cov=custom_components/vklass_guardian
+          --cov=custom_components/dlink_r32
           --cov-report=term-missing
 
   mypy-strict:
@@ -73,4 +73,4 @@ jobs:
         run: uv sync --group test-ha
 
       - name: Run mypy in strict mode
-        run: uv run mypy --strict custom_components/vklass_guardian
+        run: uv run mypy --strict custom_components/dlink_r32
