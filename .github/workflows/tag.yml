@@ -2,6 +2,8 @@ name: Tag
 
 # Creates the tag v<version> from custom_components/<domain>/manifest.json when the version
 # is new, then calls release.yml to build the zip and publish the release.
+# Keeps the newest 5 tags and releases and removes the older ones, so HACS does not offer
+# versions that have no release zip.
 # (A tag or release made with GITHUB_TOKEN does not start other workflows by itself.)
 
 on:
@@ -85,3 +87,27 @@ jobs:
     uses: ./.github/workflows/release.yml
     with:
       tag: ${{ needs.tag.outputs.tag }}
+
+  prune:
+    name: Remove old tags and releases
+    needs: release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      KEEP: "5"
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Remove old tags and releases
+        run: |
+          git fetch --tags --force
+          git tag -l 'v*' --sort=-v:refname | tail -n +$((KEEP + 1)) | while read -r tag; do
+            echo "Removing $tag"
+            gh release delete "$tag" --yes 2>/dev/null || true
+            gh api -X DELETE "repos/${GITHUB_REPOSITORY}/git/refs/tags/${tag}" || true
+          done

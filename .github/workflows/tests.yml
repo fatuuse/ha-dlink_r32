@@ -1,9 +1,10 @@
 name: Tests
 permissions:
   contents: read
-# Also once a month (the 1st at 05:57 UTC): there is no lock file, so the tests then run
-# against the newest Home Assistant and catch breaking changes in new versions.
-# The Home Assistant beta has its own workflow, beta.yml.
+# Runs on push, on pull requests and once a month (the 1st at 05:57 UTC).
+# Pushes and pull requests use the lock file (uv.lock), so they test the same versions.
+# The monthly run upgrades the dependencies first, so breaking changes in new versions of
+# Home Assistant show up. The Home Assistant beta has its own workflow, beta.yml.
 on:
   push:
     branches: [main]
@@ -18,13 +19,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@v4
-      - uses: actions/setup-python@v5
+      - uses: astral-sh/setup-uv@v7
+      - uses: actions/setup-python@v7
         with:
-          python-version: "3.13"
+          python-version: "3.14"
 
       - name: Install test dependencies
-        run: uv sync --group test
+        run: uv sync --group test ${{ github.event_name == 'schedule' && '--upgrade' || '' }}
 
       - name: Run pytest with coverage
         run: >-
@@ -39,13 +40,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@v4
-      - uses: actions/setup-python@v5
+      - uses: astral-sh/setup-uv@v7
+      - uses: actions/setup-python@v7
         with:
-          python-version: "3.13"
+          python-version: "3.14"
 
       - name: Install Home Assistant test harness
-        run: uv sync --group test-ha
+        run: uv sync --group test-ha ${{ github.event_name == 'schedule' && '--upgrade' || '' }}
 
       - name: Home Assistant version
         run: uv run python -c "from homeassistant.const import __version__; print(__version__)"
@@ -64,13 +65,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@v4
-      - uses: actions/setup-python@v5
+      - uses: astral-sh/setup-uv@v7
+      - uses: actions/setup-python@v7
         with:
-          python-version: "3.13"
+          python-version: "3.14"
 
       - name: Install Home Assistant and mypy
-        run: uv sync --group test-ha
+        run: uv sync --group test --group test-ha
 
       - name: Run mypy in strict mode
-        run: uv run mypy --strict custom_components/dlink_r32
+        # Files and settings come from [tool.mypy] in pyproject.toml
+        run: uv run mypy --strict
