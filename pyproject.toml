@@ -6,7 +6,7 @@ requires-python = ">=3.14.2"
 
 [dependency-groups]
 test = ["aiohttp", "cryptography>=42", "pytest>=8.4", "pytest-cov>=6", "ruff", "mypy"]
-test-ha = ["pytest-homeassistant-custom-component>=0.13.375"]
+test-ha = ["pytest-homeassistant-custom-component>=0.13.375", "habluetooth<10"]
 
 [tool.ruff]
 target-version = "py313"  # keeps syntax readable by 3.13 tools (e.g. parenthesized except)
