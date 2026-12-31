@@ -20,14 +20,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@v4
-      - uses: actions/setup-python@v5
+      - uses: astral-sh/setup-uv@v7
+      - uses: actions/setup-python@v7
         with:
-          python-version: "3.13"
+          python-version: "3.14"
 
       - name: Install the Home Assistant beta
         # Pre-releases of the test harness pin the Home Assistant beta
-        run: uv sync --group test-ha --prerelease allow
+        run: uv sync --group test --group test-ha --upgrade --prerelease allow
 
       - name: Home Assistant version
         run: uv run python -c "from homeassistant.const import __version__; print(__version__)"
@@ -36,4 +36,4 @@ jobs:
         run: uv run pytest tests_ha
 
       - name: mypy --strict
-        run: uv run mypy --strict custom_components/vklass_guardian
+        run: uv run mypy --strict
