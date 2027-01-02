@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-from homeassistant.components.device_tracker import ScannerEntity
-from homeassistant.const import Platform
+from homeassistant.components.device_tracker.entity import ScannerEntity
+from homeassistant.const import EntityCategory, Platform
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
@@ -63,9 +64,6 @@ class DlinkR32ClientTracker(CoordinatorEntity[DlinkR32Coordinator], ScannerEntit
     _attr_has_entity_name = True
     # No own name: the entity takes the name of the device it is linked to.
     _attr_name = None
-    # ScannerEntity is a diagnostic entity by default; presence belongs with
-    # the sensors on the device page.
-    _attr_entity_category = None
 
     def __init__(
         self, coordinator: DlinkR32Coordinator, mac: str, name: str | None
@@ -79,6 +77,25 @@ class DlinkR32ClientTracker(CoordinatorEntity[DlinkR32Coordinator], ScannerEntit
         self._ip: str | None = None
         self._hostname: str | None = coordinator.clients.names.get(mac) or name
         self._update_from_data()
+
+    @property
+    def entity_category(self) -> EntityCategory | None:
+        """No category: ScannerEntity is diagnostic by default, but presence belongs
+        with the sensors on the device page.
+        """
+        return None
+
+    # HA's ScannerEntity declares device_info final (returning None), so mypy
+    # refuses this override. The empty DeviceInfo() is falsy like None.
+    @property  # type: ignore[misc]
+    def device_info(self) -> DeviceInfo:
+        """Empty on purpose: this tracker owns no device.
+
+        Home Assistant then links it to the device another integration registers
+        for the MAC address, if there is one. Home Assistant requires this to be
+        set explicitly, so the empty DeviceInfo() is returned instead of None.
+        """
+        return DeviceInfo()
 
     @property
     def entity_registry_enabled_default(self) -> bool:

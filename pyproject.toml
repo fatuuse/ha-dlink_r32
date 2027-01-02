@@ -36,15 +36,7 @@ python_version = "3.14"
 strict = true
 follow_imports = "silent"
 ignore_missing_imports = true
-files = [
-    "custom_components/dlink_r32/api.py",
-    "custom_components/dlink_r32/clients.py",
-    "custom_components/dlink_r32/coordinator.py",
-    "custom_components/dlink_r32/hnap.py",
-    "custom_components/dlink_r32/ids.py",
-    "custom_components/dlink_r32/models.py",
-    "custom_components/dlink_r32/summaries.py",
-]
+files = ["custom_components/dlink_r32"]
 
 # Without Home Assistant installed (local runs) its base classes are Any. CI
 # installs Home Assistant, so the real types are checked there.

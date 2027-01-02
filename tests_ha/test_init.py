@@ -15,6 +15,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.dlink_r32 import async_remove_config_entry_device
 from custom_components.dlink_r32.const import DOMAIN
+from custom_components.dlink_r32.device_tracker import DlinkR32ClientTracker
 from custom_components.dlink_r32.diagnostics import (
     async_get_config_entry_diagnostics,
 )
@@ -31,6 +32,25 @@ from custom_components.dlink_r32.models import (
 )
 
 from .conftest import ENTRY_DATA, ROUTER_MAC, setup_integration
+
+
+def _entry_state(entry: MockConfigEntry) -> ConfigEntryState:
+    state: ConfigEntryState = entry.state
+    return state
+
+
+def _state_of(hass: HomeAssistant, entity_id: str | None) -> str | None:
+    assert entity_id is not None
+    state = hass.states.get(entity_id)
+    assert state is not None
+    return state.state
+
+
+def _unique_id(registry: er.EntityRegistry, entity_id: str | None) -> str | None:
+    assert entity_id is not None
+    entry = registry.async_get(entity_id)
+    assert entry is not None
+    return entry.unique_id
 
 
 def _entities(hass: HomeAssistant, entry: MockConfigEntry, domain: str) -> list[str]:
@@ -54,10 +74,10 @@ async def test_setup_and_unload(
         "binary_sensor", DOMAIN, f"{ROUTER_MAC}_internet"
     )
     assert internet is not None
-    assert hass.states.get(internet).state == "on"
+    assert _state_of(hass, internet) == "on"
     assert await hass.config_entries.async_unload(mock_entry.entry_id)
     await hass.async_block_till_done()
-    assert mock_entry.state is ConfigEntryState.NOT_LOADED
+    assert _entry_state(mock_entry) is ConfigEntryState.NOT_LOADED
 
 
 async def test_auth_failure_starts_reauth(
@@ -183,14 +203,14 @@ async def test_migrate_unique_ids(hass: HomeAssistant, mock_api: MagicMock) -> N
     await setup_integration(hass, entry)
     assert entry.minor_version == 4
     # Trackers end with the bare MAC (1.4); sensors keep the prefix.
-    assert registry.async_get(old_tracker.entity_id).unique_id == mac
+    assert _unique_id(registry, old_tracker.entity_id) == mac
     assert (
-        registry.async_get(old_sensor.entity_id).unique_id
+        _unique_id(registry, old_sensor.entity_id)
         == f"{ROUTER_MAC}_{mac}_signal_strength"
     )
     # Router entities keep their ids.
     assert (
-        registry.async_get(router_sensor.entity_id).unique_id
+        _unique_id(registry, router_sensor.entity_id)
         == f"{ROUTER_MAC}_connected_clients"
     )
 
@@ -350,12 +370,29 @@ async def test_migrate_duplicate_trackers(
     await setup_integration(hass, entry)
     assert entry.minor_version == 4
     assert registry.async_get(duplicate.entity_id) is None
-    assert registry.async_get(migrated.entity_id).unique_id == twin
-    assert registry.async_get(prefixed.entity_id).unique_id == single
+    assert _unique_id(registry, migrated.entity_id) == twin
+    assert _unique_id(registry, prefixed.entity_id) == single
     assert (
         registry.async_get_entity_id("device_tracker", DOMAIN, f"{ROUTER_MAC}_{twin}")
         is None
     )
+
+
+async def test_tracker_owns_no_device_and_is_not_diagnostic(
+    hass: HomeAssistant, mock_entry: MockConfigEntry, mock_api: MagicMock
+) -> None:
+    """Pins the overrides that keep the tracker without a device of its own.
+
+    If Home Assistant changes how device_info or entity_category work, this
+    test fails in the beta run before a release goes out.
+    """
+    await setup_integration(hass, mock_entry)
+    coordinator = mock_entry.runtime_data
+    mac = next(iter(coordinator.data.clients))
+    tracker = DlinkR32ClientTracker(coordinator, mac, None)
+    assert not tracker.device_info
+    assert tracker.entity_category is None
+    assert tracker.entity_registry_enabled_default is True
 
 
 async def test_tracker_is_enabled_with_state(
@@ -423,12 +460,12 @@ async def test_recovers_after_outage(
     for _ in range(3):
         await coordinator.async_refresh()
     await hass.async_block_till_done()
-    assert hass.states.get(internet).state == "unavailable"
+    assert _state_of(hass, internet) == "unavailable"
     mock_api.async_fetch_data.side_effect = None
     mock_api.async_fetch_data.return_value = router_data
     await coordinator.async_refresh()
     await hass.async_block_till_done()
-    assert hass.states.get(internet).state == "on"
+    assert _state_of(hass, internet) == "on"
 
 
 async def test_unsupported_issue_after_repeated_failures(

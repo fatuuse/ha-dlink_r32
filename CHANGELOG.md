@@ -2,9 +2,18 @@
 
 ## [Unreleased]
 
+## [0.1.6] - 2027-01-01
+
+### Added
+- Internet switch per parental control profile: on means internet is allowed, off pauses it. Attributes: the profile's UUID and the MAC addresses of its devices. The profiles are read every five minutes and after a change; switching needs an admin or an automation.
+
 ### Changed
+- Device trackers return an empty `DeviceInfo()` instead of no device info, as newer Home Assistant versions require. The tracker still gets linked to a device another integration registers for its MAC address.
+- README is in English. The icon section is removed.
 - Pausing or resuming a profile reads the profile back from the router and raises an error if the state did not change.
 - Trackers no longer set a device of their own: Home Assistant ignores that for device trackers. A client gets a device from its client sensors (or another integration), and the tracker joins that device.
+
+- Schemas use `probatio` instead of `voluptuous`, as Home Assistant 2026.10 expects. Strict mypy checks the whole integration package, not only some modules.
 
 ### Fixed
 - Device trackers were disabled by default in newer Home Assistant versions, so they had no state. They are enabled again.

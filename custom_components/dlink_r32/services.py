@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import voluptuous as vol
+import probatio
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import (
     HomeAssistant,
@@ -25,14 +25,14 @@ from .const import (
 from .coordinator import DlinkR32Coordinator
 from .permissions import async_require_admin
 
-PAUSE_SCHEMA = vol.Schema(
+PAUSE_SCHEMA = probatio.Schema(
     {
-        vol.Required(ATTR_PROFILE): cv.string,
-        vol.Optional(ATTR_PAUSED, default=True): cv.boolean,
-        vol.Optional(ATTR_CONFIG_ENTRY_ID): cv.string,
+        probatio.Required(ATTR_PROFILE): cv.string,
+        probatio.Optional(ATTR_PAUSED, default=True): cv.boolean,
+        probatio.Optional(ATTR_CONFIG_ENTRY_ID): cv.string,
     }
 )
-GET_SCHEMA = vol.Schema({vol.Optional(ATTR_CONFIG_ENTRY_ID): cv.string})
+GET_SCHEMA = probatio.Schema({probatio.Optional(ATTR_CONFIG_ENTRY_ID): cv.string})
 
 
 def _coordinator(hass: HomeAssistant, entry_id: str | None) -> DlinkR32Coordinator:
