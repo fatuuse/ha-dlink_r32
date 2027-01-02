@@ -340,8 +340,8 @@ class DlinkR32ClientSensor(DlinkR32ClientEntity, SensorEntity):
     def _update_value(self) -> None:
         client = self.coordinator.data.clients.get(self.mac)
         self._present = client is not None
-        self._attr_native_value = (  # type: ignore[assignment]
-            None if client is None else self.entity_description.value_fn(client)
+        self._attr_native_value = (
+            None if client is None else self.entity_description.value_fn(client)  # type: ignore[assignment]
         )
 
     @callback

@@ -185,6 +185,11 @@
       "refresh": {
         "name": "Refresh"
       }
+    },
+    "switch": {
+      "profile_internet": {
+        "name": "Internet for {profile}"
+      }
     }
   },
   "exceptions": {

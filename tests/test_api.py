@@ -79,7 +79,7 @@ class FakeRouter:
 
     def _auth_ok(self, key: str, action: str, headers: dict[str, str]) -> bool:
         value, ts = headers["API-AUTH"].split(" ")
-        return hnap.build_auth_header(key, action, int(ts)).split(" ")[0] == value
+        return bool(hnap.build_auth_header(key, action, int(ts)).split(" ")[0] == value)
 
     def restart(self) -> None:
         """Router reboot: the old session is gone."""
@@ -171,7 +171,7 @@ class FakeRouter:
 
 
 def _api(router: FakeRouter, password: str = PASSWORD) -> DlinkR32Api:
-    return DlinkR32Api(router, "192.168.0.1", "Admin", password)  # type: ignore[arg-type]
+    return DlinkR32Api(router, "192.168.0.1", "Admin", password)
 
 
 def test_login_and_batch_fetch() -> None:
@@ -368,7 +368,7 @@ def test_http_errors_are_classified() -> None:
 
 def test_oversized_response_rejected() -> None:
     class BigRouter(FakeRouter):
-        def post(self, url: str, **kwargs: object) -> FakeResponse:  # type: ignore[override]
+        def post(self, url: str, **kwargs: object) -> FakeResponse:
             return FakeResponse("<x>" + "a" * (hnap.MAX_RESPONSE_BYTES + 10) + "</x>")
 
     api = _api(BigRouter())

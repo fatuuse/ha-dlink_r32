@@ -7,7 +7,7 @@ from collections.abc import Mapping
 from typing import Any
 from urllib.parse import urlsplit
 
-import voluptuous as vol
+import probatio
 from homeassistant.config_entries import (
     ConfigEntryState,
     ConfigFlow,
@@ -71,15 +71,15 @@ _LOGGER = logging.getLogger(__name__)
 PASSWORD_SELECTOR = TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD))
 
 
-def _user_schema(defaults: Mapping[str, Any]) -> vol.Schema:
-    return vol.Schema(
+def _user_schema(defaults: Mapping[str, Any]) -> probatio.Schema:
+    return probatio.Schema(
         {
-            vol.Required(CONF_HOST, default=defaults.get(CONF_HOST, "")): str,
-            vol.Required(
+            probatio.Required(CONF_HOST, default=defaults.get(CONF_HOST, "")): str,
+            probatio.Required(
                 CONF_USERNAME, default=defaults.get(CONF_USERNAME, DEFAULT_USERNAME)
             ): str,
-            vol.Required(CONF_PASSWORD): PASSWORD_SELECTOR,
-            vol.Required(
+            probatio.Required(CONF_PASSWORD): PASSWORD_SELECTOR,
+            probatio.Required(
                 CONF_VERIFY_SSL,
                 default=defaults.get(CONF_VERIFY_SSL, DEFAULT_VERIFY_SSL),
             ): bool,
@@ -191,10 +191,12 @@ class DlinkR32ConfigFlow(ConfigFlow, domain=DOMAIN):
                 return self.async_update_reload_and_abort(entry, data=data)
         return self.async_show_form(
             step_id="reauth_confirm",
-            data_schema=vol.Schema(
+            data_schema=probatio.Schema(
                 {
-                    vol.Required(CONF_USERNAME, default=entry.data[CONF_USERNAME]): str,
-                    vol.Required(CONF_PASSWORD): PASSWORD_SELECTOR,
+                    probatio.Required(
+                        CONF_USERNAME, default=entry.data[CONF_USERNAME]
+                    ): str,
+                    probatio.Required(CONF_PASSWORD): PASSWORD_SELECTOR,
                 }
             ),
             errors=errors,
@@ -250,11 +252,13 @@ class DlinkR32ConfigFlow(ConfigFlow, domain=DOMAIN):
                 return self.async_create_entry(title=title, data=data)
         return self.async_show_form(
             step_id="discovery_confirm",
-            data_schema=vol.Schema(
+            data_schema=probatio.Schema(
                 {
-                    vol.Required(CONF_USERNAME, default=DEFAULT_USERNAME): str,
-                    vol.Required(CONF_PASSWORD): PASSWORD_SELECTOR,
-                    vol.Required(CONF_VERIFY_SSL, default=DEFAULT_VERIFY_SSL): bool,
+                    probatio.Required(CONF_USERNAME, default=DEFAULT_USERNAME): str,
+                    probatio.Required(CONF_PASSWORD): PASSWORD_SELECTOR,
+                    probatio.Required(
+                        CONF_VERIFY_SSL, default=DEFAULT_VERIFY_SSL
+                    ): bool,
                 }
             ),
             description_placeholders={
@@ -316,9 +320,11 @@ class DlinkR32OptionsFlow(OptionsFlow):
         track_unknown = options.get(CONF_TRACK_UNKNOWN, DEFAULT_TRACK_UNKNOWN)
         return self.async_show_form(
             step_id="settings",
-            data_schema=vol.Schema(
+            data_schema=probatio.Schema(
                 {
-                    vol.Required(CONF_SCAN_INTERVAL, default=current): NumberSelector(
+                    probatio.Required(
+                        CONF_SCAN_INTERVAL, default=current
+                    ): NumberSelector(
                         NumberSelectorConfig(
                             min=MIN_SCAN_INTERVAL,
                             max=MAX_SCAN_INTERVAL,
@@ -327,7 +333,7 @@ class DlinkR32OptionsFlow(OptionsFlow):
                             mode=NumberSelectorMode.BOX,
                         )
                     ),
-                    vol.Required(
+                    probatio.Required(
                         CONF_CONSIDER_HOME, default=consider_home
                     ): NumberSelector(
                         NumberSelectorConfig(
@@ -338,7 +344,7 @@ class DlinkR32OptionsFlow(OptionsFlow):
                             mode=NumberSelectorMode.BOX,
                         )
                     ),
-                    vol.Required(CONF_TRACK_UNKNOWN, default=track_unknown): bool,
+                    probatio.Required(CONF_TRACK_UNKNOWN, default=track_unknown): bool,
                 }
             ),
         )

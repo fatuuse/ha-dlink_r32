@@ -64,6 +64,8 @@ UNSUPPORTED_ISSUE_AFTER: Final = 3
 # A pause change is read back from the router this many times, this far apart.
 PAUSE_VERIFY_ATTEMPTS: Final = 3
 PAUSE_VERIFY_DELAY: Final = 2.0
+# Parental profiles are read this often, and after a pause change.
+PROFILE_INTERVAL: Final = 300.0
 
 type DlinkR32ConfigEntry = ConfigEntry[DlinkR32Coordinator]
 
@@ -114,6 +116,8 @@ class DlinkR32Coordinator(DataUpdateCoordinator[RouterData]):
         self._unsupported_streak = 0
         self._clock_offset = timedelta(0)
         self.clients = ClientTracker()
+        self._profiles_checked: float | None = None
+        self._profiles_stale = False
         self.apply_options()
 
     @classmethod
@@ -171,7 +175,30 @@ class DlinkR32Coordinator(DataUpdateCoordinator[RouterData]):
         if offset:
             data = replace(data, clients=correct_last_seen(data.clients, offset))
         self._rename_devices(data.clients, self.clients.update(data.clients, now))
+        data = replace(data, profiles=await self._async_refresh_profiles())
         return enrich(data, self.data, now, elapsed)
+
+    async def _async_refresh_profiles(self) -> tuple[ParentalProfile, ...]:
+        """Parental profiles, read at most every PROFILE_INTERVAL or after a change.
+
+        A failed read keeps the last known profiles, so the switches do not flicker.
+        """
+        previous = self.data.profiles if self.data else ()
+        monotonic = time.monotonic()
+        due = (
+            self._profiles_stale
+            or self._profiles_checked is None
+            or monotonic - self._profiles_checked >= PROFILE_INTERVAL
+        )
+        if not due:
+            return previous
+        self._profiles_checked = monotonic
+        self._profiles_stale = False
+        try:
+            return tuple(await self.api.async_get_profiles())
+        except HnapError as err:
+            _LOGGER.debug("Parental profiles not read this refresh: %s", err)
+            return previous
 
     def _note_unsupported(self, err: HnapError) -> None:
         """Raise a repair only after several unsupported answers in a row.
@@ -287,6 +314,7 @@ class DlinkR32Coordinator(DataUpdateCoordinator[RouterData]):
                 translation_key="pause_not_applied",
                 translation_placeholders={"profile": match.name},
             )
+        self._profiles_stale = True
         await self.async_request_refresh()
         return applied
 

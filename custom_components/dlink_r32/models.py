@@ -105,3 +105,4 @@ class RouterData:
     wifi_5_clients: int
     lan_clients: int
     interfaces: dict[RouterInterface, InterfaceStats] = field(default_factory=dict)
+    profiles: tuple[ParentalProfile, ...] = ()
